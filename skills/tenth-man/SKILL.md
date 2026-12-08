@@ -11,7 +11,7 @@ This skill runs the `council` skill and adds that person. I call the seat the re
 
 ## How it differs from council
 
-Everything in `council` applies: the seats (including Fable 5.2 at high effort), the budget, the blind briefs, how you handle findings, and the report. This skill adds one seat that runs after the others every round.
+Everything in `council` applies: the seats (including Fable 5.2 and Google Neon at high effort when available), the jester rule (off unless the user asks for it), the budget, the blind briefs, how you handle findings, and the report. This skill adds one seat that runs after the others every round.
 
 The regular seats stay blind. They never learn the rebel exists. The rebel is the only seat that sees other reviews.
 

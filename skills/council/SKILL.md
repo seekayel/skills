@@ -17,7 +17,7 @@ If the user wants to throw the implementation away and explore new ideas, skip f
 
 ## Seats
 
-Use the latest flagship model from each provider at high reasoning effort. Run the Codex seat at `xhigh` and the Fable seat at `high`. If the user names models or effort levels, in the request or in `CLAUDE.md` / `AGENTS.md`, use those.
+Use the latest flagship model from each provider at high reasoning effort. Run the Codex seat at `xhigh`, and the Fable and Neon seats at `high`. If the user names models or effort levels, in the request or in `CLAUDE.md` / `AGENTS.md`, use those.
 
 | Seat | Model | Sits when |
 | --- | --- | --- |
@@ -26,19 +26,22 @@ Use the latest flagship model from each provider at high reasoning effort. Run t
 | Fable | Claude Fable 5.2 | Available |
 | Muse | Muse Code | Installed and authenticated |
 | Grok | Grok | Installed and authenticated |
-| Jester | Gemini Pro | Installed and authenticated |
+| Neon | Google Gemini Neon | Available through Gemini, Antigravity, Grok Build, or Cursor |
+| Jester | Gemini Pro | The user asks for a jester |
 
 Opus and Codex are required. If either can't run, stop and report it. Don't substitute another model.
 
-Skip the optional seats without asking when they aren't available. Name each skipped seat and why in the report.
+Skip the optional seats without asking when they aren't available. Name each skipped seat and why in the report. The jester is off by default. Don't list it as skipped unless the user asked for it.
 
-In T3 Code, call `orchestrator_capabilities`. A seat is available when its provider has `canRunChildTask: true`, a non-empty `models` list, and no constraint saying it's disabled, not installed, or not authenticated. Take model IDs from that list. Don't hardcode them. Fable sits on the Claude provider. Use the Fable 5.2 model it lists. Gemini may show up under Antigravity, OpenCode, or Pi. Use whichever available provider lists a Gemini Pro model.
+In T3 Code, call `orchestrator_capabilities`. A seat is available when its provider has `canRunChildTask: true`, a non-empty `models` list, and no constraint saying it's disabled, not installed, or not authenticated. Take model IDs from that list. Don't hardcode them. Fable sits on the Claude provider. Use the Fable 5.2 model it lists. Neon may show up under Gemini, Antigravity, or the Cursor provider (shown as Grok Build). Use whichever available provider lists a Neon model, and set its thinking option (for example `thought_level`) to `high`. Gemini Pro may show up under Antigravity, OpenCode, or Pi.
 
 Outside T3 Code, use the harness's subagent tools or the provider's CLI. If you can't confirm a seat is logged in, it's unavailable. Never start an interactive login.
 
 ## The jester
 
-Gemini sits as the jester. Everyone else reviews the change. The jester reviews the decision to make it.
+The jester sits only when the user asks for it ("with a jester", "add the jester"). Otherwise skip this section.
+
+Gemini Pro sits as the jester. If no Gemini Pro model is available but Neon is, Neon plays the jester instead of sitting as a regular seat. A model never fills two seats. Everyone else reviews the change. The jester reviews the decision to make it.
 
 Its job is to ask the questions the other seats won't:
 
@@ -134,10 +137,11 @@ Rounds: 2
 | Opus | Claude Opus 5.5 | 7/10 | 9/10 |
 | Codex | GPT-6.1-Sol | 8/10 | 10/10 |
 | Fable | Claude Fable 5.2 | 8/10 | 9/10 |
-| Jester | Gemini Pro | 5/10 | 6/10 |
+| Neon | Gemini 4 Neon | 7/10 | 9/10 |
 
 Skipped: Muse (not authenticated), Grok (not installed).
-Jester dissent: none.
 ```
+
+If the user asked for a jester, add its row and a `Jester dissent:` line, one item per open objection or `none`.
 
 Edit the description of an open PR. Don't post a comment for this. With no PR, put the same results in the final reply, along with what changed, what you declined and why, and the follow-ups.
