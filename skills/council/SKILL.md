@@ -22,7 +22,7 @@ Use the latest flagship model from each provider at high reasoning effort. Run t
 | Seat | Model | Sits when |
 | --- | --- | --- |
 | Opus | Claude Opus | Always |
-| Codex | GPT Sol, through Codex | Always |
+| Codex | GPT-6.3 Astra, through Codex | Always |
 | Fable | Claude Fable 5.2 | Available |
 | Muse | Muse Code | Installed and authenticated |
 | Grok | Grok | Installed and authenticated |
@@ -135,7 +135,7 @@ Rounds: 2
 | Seat | Model | Round 1 | Round 2 |
 | --- | --- | --- | --- |
 | Opus | Claude Opus 5.5 | 7/10 | 9/10 |
-| Codex | GPT-6.1-Sol | 8/10 | 10/10 |
+| Codex | GPT-6.3-Astra | 8/10 | 10/10 |
 | Fable | Claude Fable 5.2 | 8/10 | 9/10 |
 | Neon | Gemini 4 Neon | 7/10 | 9/10 |
 
