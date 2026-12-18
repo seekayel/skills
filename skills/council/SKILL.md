@@ -22,36 +22,19 @@ Use the latest flagship model from each provider at high reasoning effort. Run t
 | Seat | Model | Sits when |
 | --- | --- | --- |
 | Opus | Claude Opus | Always |
-| Codex | GPT Sol, through Codex | Always |
+| Codex | GPT-6.3 Astra, through Codex | Always |
 | Fable | Claude Fable 5.2 | Available |
 | Muse | Muse Code | Installed and authenticated |
 | Grok | Grok | Installed and authenticated |
 | Neon | Google Gemini Neon | Available through Gemini, Antigravity, Grok Build, or Cursor |
-| Jester | Gemini Pro | The user asks for a jester |
 
 Opus and Codex are required. If either can't run, stop and report it. Don't substitute another model.
 
-Skip the optional seats without asking when they aren't available. Name each skipped seat and why in the report. The jester is off by default. Don't list it as skipped unless the user asked for it.
+Skip the optional seats without asking when they aren't available. Name each skipped seat and why in the report.
 
-In T3 Code, call `orchestrator_capabilities`. A seat is available when its provider has `canRunChildTask: true`, a non-empty `models` list, and no constraint saying it's disabled, not installed, or not authenticated. Take model IDs from that list. Don't hardcode them. Fable sits on the Claude provider. Use the Fable 5.2 model it lists. Neon may show up under Gemini, Antigravity, or the Cursor provider (shown as Grok Build). Use whichever available provider lists a Neon model, and set its thinking option (for example `thought_level`) to `high`. Gemini Pro may show up under Antigravity, OpenCode, or Pi.
+In T3 Code, call `orchestrator_capabilities`. A seat is available when its provider has `canRunChildTask: true`, a non-empty `models` list, and no constraint saying it's disabled, not installed, or not authenticated. Take model IDs from that list. Don't hardcode them. Fable sits on the Claude provider. Use the Fable 5.2 model it lists. Neon may show up under Gemini, Antigravity, or the Cursor provider (shown as Grok Build). Use whichever available provider lists a Neon model, and set its thinking option (for example `thought_level`) to `high`.
 
 Outside T3 Code, use the harness's subagent tools or the provider's CLI. If you can't confirm a seat is logged in, it's unavailable. Never start an interactive login.
-
-## The jester
-
-The jester sits only when the user asks for it ("with a jester", "add the jester"). Otherwise skip this section.
-
-Gemini Pro sits as the jester. If no Gemini Pro model is available but Neon is, Neon plays the jester instead of sitting as a regular seat. A model never fills two seats. Everyone else reviews the change. The jester reviews the decision to make it.
-
-Its job is to ask the questions the other seats won't:
-
-- Is this the right problem? Is there a smaller change that gets the same result, or no change at all?
-- What did everyone assume without checking?
-- Which fixes the other seats asked for aren't worth the time they cost?
-
-Answer every jester objection with evidence. Its objections don't block agreement, though. When the regular seats agree, the council is done, and any open jester objection goes in the report as "jester dissent", one line each.
-
-The jester is often wrong. That's fine. One good "you don't need this" pays for a lot of bad ones.
 
 ## Budget
 
@@ -95,8 +78,6 @@ VERDICT: APPROVE or CHANGES
 C1 [blocker|should|nit] <file>:<line> <claim>. Fix: <suggestion>
 ```
 
-For the jester, add one line. It still doesn't learn about the other seats. `You are the jester. Challenge the premise, the unchecked assumptions, and any scope the change doesn't need.`
-
 Don't edit the reviewed files while a round runs. Wait for the completion notices. Don't poll. A timeout, an error, or silence is not approval. Cancel that seat and run it again.
 
 ## Between rounds
@@ -115,7 +96,7 @@ Start the next round only if budget remains and a blocker or should is open, or 
 
 ## Stopping
 
-Done when every regular seat approves the current diff and no blocker or should is open.
+Done when every seat approves the current diff and no blocker or should is open.
 
 Stuck when an item is still disputed after two exchanges, or the budget runs out. Show both sides in two or three lines each and let the user decide. Running out of budget is not approval.
 
@@ -135,13 +116,11 @@ Rounds: 2
 | Seat | Model | Round 1 | Round 2 |
 | --- | --- | --- | --- |
 | Opus | Claude Opus 5.5 | 7/10 | 9/10 |
-| Codex | GPT-6.1-Sol | 8/10 | 10/10 |
+| Codex | GPT-6.3-Astra | 8/10 | 10/10 |
 | Fable | Claude Fable 5.2 | 8/10 | 9/10 |
 | Neon | Gemini 4 Neon | 7/10 | 9/10 |
 
 Skipped: Muse (not authenticated), Grok (not installed).
 ```
-
-If the user asked for a jester, add its row and a `Jester dissent:` line, one item per open objection or `none`.
 
 Edit the description of an open PR. Don't post a comment for this. With no PR, put the same results in the final reply, along with what changed, what you declined and why, and the follow-ups.

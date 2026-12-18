@@ -11,13 +11,13 @@ This skill runs the `council` skill and adds that person. I call the seat the re
 
 ## How it differs from council
 
-Everything in `council` applies: the seats (including Fable 5.2 and Google Neon at high effort when available), the jester rule (off unless the user asks for it), the budget, the blind briefs, how you handle findings, and the report. This skill adds one seat that runs after the others every round.
+Everything in `council` applies: the seats (including Fable 5.2 and Google Neon at high effort when available), the budget, the blind briefs, how you handle findings, and the report. This skill adds one seat that runs after the others every round.
 
 The regular seats stay blind. They never learn the rebel exists. The rebel is the only seat that sees other reviews.
 
 ## The rebel
 
-Run the rebel on Claude Opus 5.5 or GPT 6.1 Sol. If the user names one, use it. Otherwise use the one that isn't running you, so the rebel doesn't share your blind spots. If you're neither, use GPT 6.1 Sol. In T3 Code, confirm the model is listed in `orchestrator_capabilities` and take its ID from there. Use high reasoning effort, or `xhigh` when the rebel runs through Codex.
+Run the rebel on Claude Opus 5.5 or GPT-6.3 Astra. If the user names one, use it. Otherwise use the one that isn't running you, so the rebel doesn't share your blind spots. If you're neither, use GPT-6.3 Astra. In T3 Code, confirm the model is listed in `orchestrator_capabilities` and take its ID from there. Use high reasoning effort, or `xhigh` when the rebel runs through Codex.
 
 If neither model can run, stop and report it. Don't substitute.
 
@@ -59,7 +59,7 @@ The rebel argues against the room on purpose. Take it seriously anyway. A tenth 
 - A confirmed challenge to a seat's finding changes how you handle that finding. If the rebel shows a fix you planned is wrong or unneeded, drop it.
 - An unconfirmed claim gets a one-line reply with your evidence, in the ledger.
 
-The rebel's arguments alone never block agreement. Its confirmed findings do. The council is done when the regular seats approve the current diff, no blocker or should is open, and you've answered every rebel claim from the last round.
+The rebel's arguments alone never block agreement. Its confirmed findings do. The council is done when the seats approve the current diff, no blocker or should is open, and you've answered every rebel claim from the last round.
 
 Don't let the rebel grow the change. "You missed a case" is worth something only if a user would actually hit that case. Apply the same cost test as for any finding.
 
@@ -70,7 +70,7 @@ Later rounds give the rebel the brief, its own claims with outcomes, the change 
 Use the `council` report and add a row for the rebel. Show claims raised and how many held up, not a score:
 
 ```markdown
-| Rebel | GPT-6.1-Sol | 4 claims, 1 confirmed | 1 claim, 0 confirmed |
+| Rebel | GPT-6.3-Astra | 4 claims, 1 confirmed | 1 claim, 0 confirmed |
 ```
 
 Then add one line per confirmed rebel finding, and one line for the strongest claim you rejected and why.
