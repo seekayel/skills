@@ -1,0 +1,4 @@
+interface:
+  display_name: "Project Manager"
+  short_description: "Sequence a backlog and run a T3 thread per ticket"
+  default_prompt: "Use $project-manager to manage this backlog. Start the right tickets, hold the rest, and review the board every weekday morning."
