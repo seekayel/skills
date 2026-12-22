@@ -136,6 +136,10 @@ Merge only when all of these are true on the latest commit:
 - Review bots have finished, and every finding is fixed or dismissed with a written reason.
 - No human review still requests changes.
 - The branch is up to date with the default branch, and GitHub reports it mergeable.
+- If Greptile reviews the repo, its confidence score is 5/5.
+- If a risk review runs, it rates the PR trivial or low. Medium is fine only when a CCN (cyclomatic complexity) finding is the sole thing that raised it.
+
+If I gave a different Greptile or risk threshold, use mine instead. Below the threshold, fix what's dragging the score down and wait for a fresh review. If you can't raise it, ask me.
 
 Right before merging, `git fetch` and check the PR again. Never merge when it's BEHIND or DIRTY, or when base commits that landed after the last green run touch this PR's files. Rebase, push, and wait for green again.
 
