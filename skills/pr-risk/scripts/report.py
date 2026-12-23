@@ -115,7 +115,7 @@ def render(metrics, decision, review, summary=False, expanded=True):
     if decision["signals"]:
         lines += [f'**Review signals** · {" · ".join(decision["signals"])}.', ""]
     if review.get("patch_truncated") and origin != "static":
-        lines += ["> The review packet contained a partial patch. Check the omitted changes.", ""]
+        lines += ["> The review packet omitted some edits or file metrics. Check the remaining changes.", ""]
     renewed = [f["path"] for f in files if f.get("unmeasured_base")]
     if renewed:
         lines += [f"> Counted {references(renewed)} as new source because the previous content was excluded.", ""]

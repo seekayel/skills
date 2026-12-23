@@ -7,6 +7,8 @@ description: "Classify a pull request, branch or uncommitted Git change as trivi
 
 The invoking agent orchestrates local reviews. In GitHub Actions the preferred orchestrators are **Astra → Neon → Opus**. Scripts measure the diff. Every available, authorized model independently evaluates the same measurements and excerpts. The orchestrator checks the evidence, resolves disagreements and judges final risk.
 
+Score **complexity, entropy, churn, coupling, probability, severity and discoverability**. Higher always means riskier. A high discoverability score means a problem is harder to notice after CI passes.
+
 ## Set up GitHub Actions
 
 When asked to add CI, run the **installed skill's** `scripts/install-action` from the target checkout. This creates a workflow pinned to the published commit. Review the generated file and leave existing workflows intact. Tell the developer which repository secrets enable their chosen reviewers. See [GitHub setup](references/github.md) for inputs, permissions, data sharing and Muse availability. Local use needs no workflow or repository secrets.

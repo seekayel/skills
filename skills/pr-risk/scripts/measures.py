@@ -99,7 +99,7 @@ def module_index(paths):
             if name.endswith(tail):
                 name = name[:-len(tail)]
                 break
-        exact[name] = path
+        exact[name] = path if name not in exact else None
         for alias in {name, posixpath.basename(name), name.partition("/")[2]}:
             if alias:
                 short[alias] = path if alias not in short else None
@@ -114,13 +114,29 @@ def resolve_import(index, path, dep):
     return next((index[n] for n in names if index.get(n)), None)
 
 
+def language(path):
+    suffix = PurePosixPath(path).suffix
+    if suffix in JS:
+        return "js"
+    if suffix in (".java", ".kt"):
+        return "jvm"
+    if suffix in (".h", ".hpp", ".c", ".cpp", ".cc"):
+        return "c"
+    return suffix
+
+
 def graph(requests):
     inbound, outbound = defaultdict(set), {}
-    # A guide such as references/local.md must not shadow scripts/local.py.
-    index = module_index(path for path, deps in requests.items() if deps is not None)
+    # Keep same-stem guides and unrelated languages out of each resolver's candidates.
+    modules = defaultdict(list)
+    for path, deps in requests.items():
+        if deps is not None:
+            modules[language(path)].append(path)
+    indices = {group: module_index(paths) for group, paths in modules.items()}
     for path, deps in requests.items():
         if deps is None:
             continue
+        index = indices[language(path)]
         targets = set()
         for dep in deps:
             dest = resolve_import(index, path, dep)
@@ -256,7 +272,7 @@ def definitions(changes):
 def index_sources(repo):
     frequency = Counter()
     documents = 0
-    base_imports, head_imports, context, weights = {}, {}, {}, {}
+    base_imports, head_imports, context, weights = {}, {}, set(), {}
     for side, path, source, change in repo.sources():
         deps = imports(path, source)
         weights[path] = max(1, line_count(source))
@@ -267,8 +283,8 @@ def index_sources(repo):
             if change:
                 continue
         head_imports[path] = deps
-        if (TEST.search(path) or CI.search(path)) and len(context) < 2000:
-            context[path] = source[:4000]
+        if TEST.search(path) or CI.search(path):
+            context.add(path)
     terms = vocabulary(repo.changes.values(), frequency, documents)
     return graph(base_imports), graph(head_imports), terms, context, weights
 
@@ -277,13 +293,22 @@ def related_tests(repo, after, context):
     tests = set()
     for c in repo.changes.values():
         tests.update(p for p in after[0][c.path] if TEST.search(p))
-        if TEST.search(c.path) and c.status != "D":
+        if TEST.search(c.path) and c.path in context:
             tests.add(c.path)
     stems = {PurePosixPath(c.path).stem.lower() for c in repo.changes.values()
              if not TEST.search(c.path) and not DOC.search(c.path)}
     tests.update(p for p in context if TEST.search(p) and any(
         s and s in PurePosixPath(p).stem.lower() for s in stems))
-    return sorted(tests)
+    return sorted(tests, key=lambda p: (p not in repo.changes, p))
+
+
+def excerpts(repo, selected):
+    """Spend the source budget after ranking paths, even in a large test tree."""
+    result = {p: repo.changes[p].after[:4000] for p in selected if p in repo.changes}
+    unchanged = [p for p in selected if p not in repo.changes]
+    if unchanged:
+        result.update({p: source[:4000] for _, p, source, _ in repo.sources(unchanged)})
+    return result
 
 
 def file_metrics(c, before, after, history):
@@ -302,9 +327,9 @@ def measure(repo, days):
     history = repo.churn(days)
     files = [file_metrics(c, before, after, history) for c in repo.changes.values()]
     tests = related_tests(repo, after, context)
-    pipelines = sorted(p for p in context if CI.search(p))
+    pipelines = sorted((p for p in context if CI.search(p)), key=lambda p: (p not in repo.changes, p))
     selected = tests[:6] + pipelines[:3]
     metrics = dict(base=repo.base, head=repo.head, worktree=repo.local, history_days=days,
                    shallow=repo.shallow, files=files, diffusion=diffusion(repo.changes.values()),
                    terms=terms, definitions=list(definitions(repo.changes.values())), tests=tests, pipelines=pipelines)
-    return metrics, weights, {p: context[p] for p in selected if p in context}
+    return metrics, weights, excerpts(repo, selected)

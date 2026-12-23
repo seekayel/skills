@@ -19,20 +19,21 @@ MODELS = {
     "muse": ("muse-wonder-full-1.0", None),
 }
 ORCHESTRATORS = ("astra", "neon", "opus")
+FILE_LIMIT = 80
 
 
 def patch_samples(repo):
     # Budget excerpts separately so one large patch cannot crowd out every other file.
     included = [c for c in repo.changes.values() if not c.excluded]
     included.sort(key=lambda c: (-int(bool(c.deleted)), c.path))
-    included[:80] = sorted(included[:80], key=lambda c: len(c.patch))
+    included[:FILE_LIMIT] = sorted(included[:FILE_LIMIT], key=lambda c: len(c.patch))
     remaining, samples, truncated = 192000, [], False
     surroundings = 12000
     for i, c in enumerate(included):
-        limit = max(500, remaining // (len(included) - i))
-        if remaining <= 0 or i >= 80:
+        if remaining <= 0 or i >= FILE_LIMIT:
             truncated = True
             break
+        limit = max(500, remaining // (min(FILE_LIMIT, len(included)) - i))
         text = c.patch[:min(remaining, limit)]
         partial = len(text) < len(c.patch) or len(c.runs) > 30
         truncated |= partial
@@ -52,7 +53,10 @@ def evidence(repo, metrics, context):
     samples, truncated = patch_samples(repo)
     stats = []
     related = {}
-    for row in metrics["files"][:50]:
+    by_path = {row["path"]: row for row in metrics["files"]}
+    # Include measurements for every excerpt, then fill remaining rows with file metadata.
+    ordered = [by_path.pop(p["file"]) for p in samples] + list(by_path.values())
+    for row in ordered[:FILE_LIMIT]:
         fn = sorted(row["functions"], key=lambda r: -r["after"])[:3]
         dep = row["after"] or row["before"]
         if dep:
@@ -65,7 +69,8 @@ def evidence(repo, metrics, context):
     neighbors = {p: source[:2500] for _, p, source, _ in repo.sources(list(related)[:6])} if related else {}
     scope = {k: metrics[k] for k in ("base", "head", "worktree", "history_days", "shallow", "diffusion")}
     return dict(scope, files=stats, file_count=len(metrics["files"]), terms=metrics["terms"][:15],
-                definitions=metrics["definitions"][:10], patches=samples, patch_truncated=truncated,
+                definitions=metrics["definitions"][:10], patches=samples,
+                patch_truncated=truncated or len(stats) < len(metrics["files"]),
                 test_and_ci_excerpts=context, caller_and_dependency_excerpts=neighbors)
 
 

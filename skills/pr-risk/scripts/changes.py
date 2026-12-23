@@ -18,11 +18,13 @@ GENERATED_HEADER = re.compile(
     r"(?im)^\s*(?://|#|/\*|\*|<!--)\s*(?:@generated\b|auto[- ]generated\b|code generated .*do not edit\b)")
 SENSITIVE = re.compile(
     r"(^|/)(\.env(\..*)?|\.npmrc|\.pypirc|\.netrc|id_(rsa|ed25519)|"
-    r".*\.(key|pem|pfx|p12|jks)|(?:credentials|secrets?)\.(json|ya?ml|toml))$", re.I)
+    r".*\.(key|pem|pfx|p12|jks|tfvars(?:\.json)?)|(?:credentials|secrets?)(?:\.(json|ya?ml|toml))?)$", re.I)
 # Exclude the entire source on high-confidence matches, including adjacent test or caller excerpts.
 CREDENTIAL = re.compile(
     rb"-----BEGIN (?:[A-Z0-9]+ )?PRIVATE KEY-----|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b"
-    rb"|\b(?:gh[pousr]_|github_pat_|sk-|xai-|AIza)[A-Za-z0-9_-]{24,}"
+    rb"|\b(?:gh[pousr]_|github_pat_|sk-|xai-|AIza|[sr]k_live_|xox[baprs]-)[A-Za-z0-9_-]{20,}"
+    rb"|\b[a-zA-Z][a-zA-Z0-9+.-]{1,20}://[^\s/:@]+:[^\s/@]+@"
+    rb"|(?im:^[ \t]*(?:password|api[_-]?key|access[_-]?token|client[_-]?secret)[ \t]*[:=][ \t]*[\w+./=-]{20,}[ \t]*$)"
     rb"""|(?i:\b(?:password|api[_-]?key|access[_-]?token|client[_-]?secret)\b["']?\s*[:=]\s*["'][^\s"']{16,}["'])""")
 TEST = re.compile(r"(^|/)(__tests__|tests?|specs?|e2e)(/|$)|(^|/)test_|[._-](test|spec)s?\.|Test(s)?\.")
 CI = re.compile(r"^([.]github/workflows/|[.]circleci/|[.]gitlab-ci|Jenkinsfile|azure-pipelines)")
@@ -88,9 +90,10 @@ class Change:
         if side == "base":
             self.before = source
         else:
-            if self.excluded:
+            if self.excluded or GENERATED.search(self.old_path):
                 # Never send a patch containing the excluded base. Treat the readable head as all new.
-                self.unmeasured_base, self.excluded = self.excluded, ""
+                self.unmeasured_base = self.excluded or "generated or vendored path"
+                self.excluded = ""
                 self.before, self.patch, self.runs = "", "", []
             self.after = source
             if not self.patch and self.status == "M":

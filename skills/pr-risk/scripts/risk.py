@@ -155,7 +155,7 @@ def decide(metrics, review):
     risks = sorted(review["risks"], key=lambda r: -LEVELS.index(r["residual"]))
     worst = max([floor] + [LEVELS.index(r["residual"]) for r in risks])
     provisional = sorted(review.get("dimensions", {}).values(), key=lambda d: -d["score"])
-    steps = [d["remediation"] for d in provisional] + [r["check"] for r in risks]
+    steps = [r["check"] for r in risks] + [d["remediation"] for d in provisional]
     if provisional:
         worst = max(worst, LEVELS.index(provisional[0]["grade"]))
     return dict(grade=LEVELS[worst], signals=reasons, floor=LEVELS[floor],

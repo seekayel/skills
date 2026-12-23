@@ -164,11 +164,14 @@ class Reviewers(unittest.TestCase):
                 scoring.validated(json.dumps(dict(vote(), risks=[{"file": "a.py", "line": line}])), self.changes)
 
     def test_provisional_does_not_bury_a_late_high_risk(self):
-        base = dict(file="a.py", line=1, discoverability="hard", probability="possible")
+        base = dict(file="a.py", line=1, discoverability="hard", probability="possible", check="Verify the backup.")
         first = dict(vote(), risks=[dict(base, kind=f"minor {i}", severity="low") for i in range(6)])
         last = dict(vote(), risks=[dict(base, kind="Data loss", severity="high")])
         for reviews in ({"a": first, "b": last}, {"b": last, "a": first}):
-            self.assertEqual(review.combine(reviews)["risks"][0]["kind"], "Data loss")
+            combined = review.combine(reviews)
+            self.assertEqual(combined["risks"][0]["kind"], "Data loss")
+            metrics = dict(files=[], terms=[], diffusion=dict(lines=1, files=1))
+            self.assertEqual(risk.decide(metrics, combined)["mitigations"][0], "Verify the backup.")
 
     def test_blind_challenges_only_for_extremes_and_only_on_contested_dimensions(self):
         calls = []
