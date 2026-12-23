@@ -1,0 +1,38 @@
+name: Test PR risk
+on:
+  pull_request:
+    paths:
+      - skills/pr-risk/**
+      - tests/pr-risk/**
+      - .github/workflows/test-pr-risk.yml
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Test Git analysis, scoring, artifacts and provider adapters
+        run: |
+          python3 -Im venv "$RUNNER_TEMP/tests"
+          "$RUNNER_TEMP/tests/bin/python" -Im pip install --require-hashes --only-binary=:all: -r skills/pr-risk/scripts/requirements.txt
+          "$RUNNER_TEMP/tests/bin/python" -IB -m unittest discover -s tests/pr-risk -v
+      - name: Exercise the composite action without secrets
+        id: assessment
+        uses: ./skills/pr-risk
+        with:
+          comment: 'false'
+      - name: Verify the published grade
+        env:
+          GRADE: ${{ steps.assessment.outputs.risk }}
+          RESULTS: ${{ steps.assessment.outputs.directory }}
+        run: |
+          test "$(jq -r '.assessment.grade' "$RESULTS/assessment.json")" = "$GRADE"
+          test -s "$RESULTS/report.md"
+          test -s "$RESULTS/treemap.svg"

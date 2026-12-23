@@ -1,0 +1,4 @@
+interface:
+  display_name: "PR Risk"
+  short_description: "Assess pull request risk and test blind spots"
+  default_prompt: "Use $pr-risk to assess the risk of this change against the base branch."

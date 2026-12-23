@@ -1,0 +1,99 @@
+name: PR risk assessment
+description: Assess a Git diff with static metrics and available reviewers, then publish a report and treemap.
+inputs:
+  base:
+    description: Target branch commit in the checkout
+    default: ${{ github.event.pull_request.base.sha }}
+  head:
+    description: Pull request head commit in the checkout
+    default: ${{ github.event.pull_request.head.sha }}
+  days:
+    description: Window for historical churn in days
+    default: '90'
+  comment:
+    description: Post or update a PR comment when the token can write
+    default: 'true'
+  openai-api-key:
+    description: Optional OpenAI key for GPT-6.3 Astra
+  gemini-api-key:
+    description: Optional Google key for Gemini 4 Neon
+  anthropic-api-key:
+    description: Optional Anthropic key for Claude Opus 5.5 and Fable 5.2
+  xai-api-key:
+    description: Optional xAI key for Grok 4.7
+  muse:
+    description: off or wonder-api (explicitly selects Muse Wonder, not Wonder Full)
+    default: 'off'
+  meta-api-key:
+    description: Optional Meta key for the explicitly selected Muse Wonder API model
+outputs:
+  risk:
+    description: trivial, low, medium or high
+    value: ${{ steps.assess.outputs.risk }}
+  directory:
+    description: Absolute local directory containing report.md, assessment.json and treemap.svg
+    value: ${{ steps.prepare.outputs.root }}/results
+  artifact-url:
+    description: Download URL of the report bundle
+    value: ${{ steps.bundle.outputs.artifact-url }}
+runs:
+  using: composite
+  steps:
+    - name: Prepare the isolated analyzer
+      shell: bash
+      run: |
+        set -euo pipefail
+        root="$(mktemp -d "$RUNNER_TEMP/pr-risk.XXXXXXXX")"
+        echo "root=$root" >> "$GITHUB_OUTPUT"
+        echo "suffix=${root##*.}" >> "$GITHUB_OUTPUT"
+        XDG_CACHE_HOME="$root" "$GITHUB_ACTION_PATH/scripts/pr-risk" --help >/dev/null
+      id: prepare
+    - name: Assess the pull request
+      id: assess
+      shell: bash
+      env:
+        XDG_CACHE_HOME: ${{ steps.prepare.outputs.root }}
+        BASE_SHA: ${{ inputs.base }}
+        HEAD_SHA: ${{ inputs.head }}
+        DAYS: ${{ inputs.days }}
+        MUSE_MODE: ${{ inputs.muse }}
+        EXTERNAL_PR: ${{ github.event_name == 'pull_request_target' || (github.event_name == 'pull_request' && (github.event.pull_request.head.repo.full_name != github.repository || github.event.pull_request.user.login == 'dependabot[bot]')) }}
+        OPENAI_API_KEY: ${{ inputs.openai-api-key }}
+        GEMINI_API_KEY: ${{ inputs.gemini-api-key }}
+        ANTHROPIC_API_KEY: ${{ inputs.anthropic-api-key }}
+        XAI_API_KEY: ${{ inputs.xai-api-key }}
+        META_API_KEY: ${{ inputs.meta-api-key }}
+      run: |
+        set -euo pipefail
+        if [[ "$EXTERNAL_PR" == "true" ]]; then
+          unset OPENAI_API_KEY GEMINI_API_KEY ANTHROPIC_API_KEY XAI_API_KEY META_API_KEY
+          MUSE_MODE=off
+        fi
+        "$GITHUB_ACTION_PATH/scripts/pr-risk" --ci --repo "$GITHUB_WORKSPACE" \
+          --base="$BASE_SHA" --head="$HEAD_SHA" --days="$DAYS" --muse="$MUSE_MODE" \
+          --out "$XDG_CACHE_HOME/results"
+    - name: Save the ${{ steps.assess.outputs.risk }} risk assessment and repository map
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      id: bundle
+      with:
+        name: pr-risk-${{ github.run_id }}-${{ github.run_attempt }}-${{ steps.prepare.outputs.suffix }}
+        path: ${{ steps.prepare.outputs.root }}/results/
+        if-no-files-found: error
+        retention-days: 14
+    - name: Link the report in the job summary
+      shell: bash
+      env:
+        ARTIFACT_URL: ${{ steps.bundle.outputs.artifact-url }}
+      run: |
+        printf '\n[Download report, JSON and treemap](%s)\n' "$ARTIFACT_URL" >> "$GITHUB_STEP_SUMMARY"
+
+    - name: Publish the assessment on the PR
+      if: github.event_name == 'pull_request' && inputs.comment == 'true'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        READ_ONLY_PR: ${{ github.event.pull_request.head.repo.full_name != github.repository || github.event.pull_request.user.login == 'dependabot[bot]' }}
+        ARTIFACT_URL: ${{ steps.bundle.outputs.artifact-url }}
+        RESULTS: ${{ steps.prepare.outputs.root }}/results
+      run: python3 -IB "$GITHUB_ACTION_PATH/scripts/publish.py" "$RESULTS/assessment.json"
