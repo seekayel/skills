@@ -1,0 +1,33 @@
+name: PR risk
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  risk:
+    if: github.event.action != 'edited' || github.event.changes.base != null
+    concurrency:
+      group: pr-risk-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Assess PR risk
+        id: risk
+        uses: seekayel/skills/skills/pr-risk@a2dcce2e3ab7afeec23c910c245045b8bd98ee6a
+        with:
+          openai-api-key: ${{ secrets.PR_RISK_OPENAI_API_KEY }}
+          gemini-api-key: ${{ secrets.PR_RISK_GEMINI_API_KEY }}
+          anthropic-api-key: ${{ secrets.PR_RISK_ANTHROPIC_API_KEY }}
+          xai-api-key: ${{ secrets.PR_RISK_XAI_API_KEY }}
+          # Optional. The Wonder API model is distinct from Muse Wonder Full.
+          muse: ${{ vars.PR_RISK_MUSE || 'off' }}
+          meta-api-key: ${{ secrets.PR_RISK_META_API_KEY }}
