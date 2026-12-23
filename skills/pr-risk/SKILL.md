@@ -37,4 +37,6 @@ When asked to add CI, run the **installed skill's** `scripts/install-action` fro
    "$SKILL/scripts/pr-risk" --base origin/main --head HEAD --review "$BRIEF"
    ```
 
-5. Lead with the overall grade, most consequential credible failure and first mitigation. Link the new `report.md`, `assessment.json` and `treemap.svg`. Show the map when supported. Name skipped reviewers and limits. Distinguish tests inspected from checks actually run. Risk is advisory. Never approve, merge or change labels as part of the assessment.
+5. **For a PR, post the final assessment as a PR conversation comment** unless the developer requests a private or read-only review. Read the live head immediately before posting and match it against `metrics.head` in the final JSON. If it changed, regenerate the assessment. Inspect `comment.md` for sensitive material, then publish its contents using the host's GitHub integration. In T3 Code use `pull_request_respond` without a review thread. On reruns update your own marked report when supported. Never overwrite another author's comment. Verify the post and link it. If writing is denied, provide the ready-to-post file and explain why. For branch or worktree reviews do not post anything.
+
+6. Lead with the overall grade, most consequential credible failure and first mitigation. Link the new `report.md`, `assessment.json` and `treemap.svg`. Show the map when supported. Name skipped reviewers and limits. Distinguish tests inspected from checks actually run. Risk is advisory. Never approve, merge or change labels as part of the assessment.

@@ -10,6 +10,9 @@ inputs:
   days:
     description: Window for historical churn in days
     default: '90'
+  comment:
+    description: Post or update a PR comment when the token can write
+    default: 'true'
   openai-api-key:
     description: Optional OpenAI key for GPT-6.3 Astra
   gemini-api-key:
@@ -53,7 +56,7 @@ runs:
         HEAD_SHA: ${{ inputs.head }}
         DAYS: ${{ inputs.days }}
         MUSE_MODE: ${{ inputs.muse }}
-        EXTERNAL_PR: ${{ github.event_name == 'pull_request_target' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) }}
+        EXTERNAL_PR: ${{ github.event_name == 'pull_request_target' || (github.event_name == 'pull_request' && (github.event.pull_request.head.repo.full_name != github.repository || github.event.pull_request.user.login == 'dependabot[bot]')) }}
         OPENAI_API_KEY: ${{ inputs.openai-api-key }}
         GEMINI_API_KEY: ${{ inputs.gemini-api-key }}
         ANTHROPIC_API_KEY: ${{ inputs.anthropic-api-key }}
@@ -82,3 +85,14 @@ runs:
         ARTIFACT_URL: ${{ steps.bundle.outputs.artifact-url }}
       run: |
         printf '\n[Download report, JSON and treemap](%s)\n' "$ARTIFACT_URL" >> "$GITHUB_STEP_SUMMARY"
+
+    - name: Publish the assessment on the PR
+      if: github.event_name == 'pull_request' && inputs.comment == 'true'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        READ_ONLY_PR: ${{ github.event.pull_request.head.repo.full_name != github.repository || github.event.pull_request.user.login == 'dependabot[bot]' }}
+        ARTIFACT_URL: ${{ steps.bundle.outputs.artifact-url }}
+        RESULTS: ${{ steps.prepare.outputs.root }}/results
+      run: python3 -IB "$GITHUB_ACTION_PATH/scripts/publish.py" "$RESULTS/assessment.json"

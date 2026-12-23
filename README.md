@@ -34,7 +34,7 @@ Ask your coding agent to **“Install `pr-risk` from `seekayel/skills` for yours
 npx skills add seekayel/skills --skill pr-risk -a claude-code -a codex -g
 ```
 
-The current agent leads the local assessment using available authenticated reviewers. No repository secrets are needed. To run just the static checks from this checkout, use Git, Bash and Python 3.9+ with `venv`. The first run caches pinned dependencies.
+The current agent coordinates the local assessment. Each authorized, available reviewer independently scores all seven dimensions from 0 to 10 and proposes a remediation for each. The orchestrator checks large disagreements and assigns final grades. A PR review posts the score table and one to five prioritized mitigations as a comment. Local branch reviews stay local. No repository secrets are needed. To run just the static checks from this checkout, use Git, Bash and Python 3.9+ with `venv`. The first run caches pinned dependencies.
 
 ```bash
 skills/pr-risk/scripts/pr-risk --repo /path/to/project --base origin/main --head HEAD
@@ -42,7 +42,7 @@ skills/pr-risk/scripts/pr-risk --repo /path/to/project --base origin/main --head
 
 For uncommitted changes use `--base HEAD` and omit `--head`. The runner prints the report path. Open the adjacent `treemap.svg` and `assessment.json` for the map and full measures.
 
-For CI the agent runs the installed skill's `scripts/install-action` in the target checkout. Review and commit the generated workflow, then add the desired [provider secrets](skills/pr-risk/references/github.md). Each enabled provider receives excerpts from the change and relevant checks. Without keys the same workflow produces a static report. The Action publishes a job summary, a downloadable bundle and a `risk` output. See [how the grade is calculated](skills/pr-risk/references/measures.md).
+For CI the agent runs the installed skill's `scripts/install-action` in the target checkout. Review and commit the generated workflow, then add the desired [provider secrets](skills/pr-risk/references/github.md). Each enabled provider receives excerpts from the change and relevant checks. Without keys the same workflow produces a static report. The Action updates one PR comment when permitted and publishes a job summary, a downloadable bundle and a `risk` output. See [how the grade is calculated](skills/pr-risk/references/measures.md).
 
 ## Claude Code plugins
 

@@ -26,6 +26,8 @@ jobs:
       - name: Exercise the composite action without secrets
         id: assessment
         uses: ./skills/pr-risk
+        with:
+          comment: 'false'
       - name: Verify the published grade
         env:
           GRADE: ${{ steps.assessment.outputs.risk }}

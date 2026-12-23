@@ -24,4 +24,10 @@ Use a Linux runner with Python 3.9+, `venv` and Git. Check out full history with
 
 The job summary shows the grade, measures, reviewers and a download link. The 14-day artifact contains `report.md`, `assessment.json` and `treemap.svg`. Unzip together to view the map in a Markdown viewer or open the SVG directly. The Action exposes `risk`, `directory` and `artifact-url`. Use `steps.risk.outputs.risk` in a later step if a repository wants a gate. Grades alone do not fail a job.
 
-The template uses [pull_request with read-only access](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target). Never switch to `pull_request_target` to obtain fork secrets. The analyzer reads Git objects and does not build the PR or run its tests. Treat results as advisory. Common sensitive filenames are omitted, but this is not a secret scanner. Keep provider keys unset for static-only runs or code that must stay inside the runner.
+## PR comments and permissions
+
+The workflow uses `pull_request` with `contents: read` and [`pull-requests: write`](https://docs.github.com/en/rest/issues/comments#create-an-issue-comment). Its final step uses the built-in GitHub token to post the report on the PR. Reruns update the GitHub Actions bot's marked comment. Before writing, the publisher checks the live head against the analyzed commit. Oversized reports keep the score table and top mitigations with a link to the full artifact. The publisher never receives model keys.
+
+For private results set `comment: 'false'` on the Action and remove the write permission. [Fork PRs](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request) normally have read-only tokens. Fork and Dependabot runs keep the summary and artifact without posting. A token denied permission to comment produces a warning. Do not switch to [`pull_request_target`](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target) to obtain fork secrets.
+
+The analyzer reads Git objects and does not build the PR or run its tests. Treat results as advisory. Common sensitive filenames are omitted, but this is not a secret scanner. Keep provider keys unset for static-only runs or code that must stay inside the runner.

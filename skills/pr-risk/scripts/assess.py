@@ -12,6 +12,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import local
+import publish
 import report
 import review
 import risk
@@ -63,6 +64,8 @@ def main():
     (out / "assessment.json").write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
     (out / "report.md").write_text(report.render(metrics, decision, details), encoding="utf-8")
     (out / "treemap.svg").write_text(treemap.render(repo, metrics, weights, grade), encoding="utf-8")
+    if args.review and not repo.local:
+        (out / "comment.md").write_text(publish.comment(payload), encoding="utf-8")
     if args.ci:
         if os.environ.get("GITHUB_ACTIONS") == "true":
             print(f"::notice title=PR risk::{grade.upper()} risk. See the job summary for evidence and checks.")

@@ -122,6 +122,10 @@ class Assessment(unittest.TestCase):
         self.assertEqual(final["assessment"]["grade"], "high")
         self.assertEqual(final["review"]["reviewers"]["neon"]["status"], "reviewed")
         self.assertEqual(final["review"]["orchestrator"], "Example host")
+        comment = (temp / "comment.md").read_text()
+        self.assertIn(head, comment)
+        self.assertNotIn("](treemap.svg)", comment)
+        self.assertIn("Verify rejection.", comment)
         markdown = (temp / "report.md").read_text()
         for text in ("An extra order check.", "Verify rejection.", "probability 9 → 5", "Astra | Neon",
                      "| Probability | **medium** · 5/10 | 3/10 | 5/10 |", "**Overall** | **high** · 8/10"):
@@ -261,6 +265,9 @@ class Assessment(unittest.TestCase):
         command = [str(SCRIPTS / "install-action"), sha]
         subprocess.run(command, cwd=self.repo, env=self.env, capture_output=True, check=True)
         self.assertIn("seekayel/skills/skills/pr-risk@" + sha, path.read_text())
+        self.assertIn("pull-requests: write", path.read_text())
+        self.assertIn("persist-credentials: false", path.read_text())
+        self.assertNotIn("pull_request_target", path.read_text())
         path.write_text("keep this")
         result = subprocess.run(command, cwd=self.repo, env=self.env, capture_output=True, check=False)
         self.assertNotEqual(result.returncode, 0)
