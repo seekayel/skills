@@ -11,26 +11,13 @@ from pathlib import Path
 # The runner uses isolated mode. Add only the installed skill, never the reviewed checkout.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import local
 import report
 import review
 import risk
 import treemap
 from changes import Repo
 from measures import measure
-
-
-def local_details(data):
-    # Only the local host can record who participated. Never trust an API reply for attribution.
-    document = json.loads(data)
-    participants = document.get("reviewers", {})
-    if not isinstance(participants, dict) or len(participants) > 12:
-        raise ValueError("Expected a mapping of local reviewer names to statuses.")
-    details = {"orchestrator": "local agent", "reviewers": {}}
-    for name, status in participants.items():
-        if not isinstance(status, str) or not name or not status or max(len(name), len(status)) > 150:
-            raise ValueError("Invalid local reviewer or status.")
-        details["reviewers"][name] = {"model": name, "status": status}
-    return details
 
 
 def main():
@@ -42,33 +29,34 @@ def main():
     parser.add_argument("--days", type=int, default=90, help="Prior history window in days (default 90)")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--brief", action="store_true", help="Also write the local review prompt, including diff excerpts")
-    mode.add_argument("--review", type=Path, help="Use a local host agent's JSON assessment")
+    mode.add_argument("--panel", type=Path, metavar="BRIEF", help="Validate reviews and prepare rechecks and synthesis")
+    mode.add_argument("--review", type=Path, metavar="BRIEF", help="Render a completed local review session")
     mode.add_argument("--ci", action="store_true", help="Call configured providers and write GitHub outputs")
-    parser.add_argument("--muse", choices=("off", "wonder-api", "wonder-full"), default="off")
+    parser.add_argument("--muse", choices=("off", "wonder-api"), default="off")
     args = parser.parse_args()
     if args.ci and not (args.head and args.base):
         parser.error("--ci requires explicit --base and --head")
     if not 1 <= args.days <= 3650:
         parser.error("--days must be between 1 and 3650")
+    repo = Repo(args.repo, args.base, args.head)
+    metrics, weights, context = measure(repo, args.days)
+    if args.panel:
+        local.collect(args.panel, repo, args.days, review.evidence(repo, metrics, context), final=False)
+        return
     out = args.out or Path(tempfile.mkdtemp(prefix="pr-risk-"))
     out.mkdir(mode=0o700, parents=True, exist_ok=True)
     if any(out.iterdir()):
         parser.error("--out must be new or empty")
-    repo = Repo(args.repo, args.base, args.head)
-    metrics, weights, context = measure(repo, args.days)
     details = {"orchestrator": "static"}
     opinion = None
-    if args.ci or args.brief:
+    if args.ci or args.brief or args.review:
         packet = review.evidence(repo, metrics, context)
         if args.ci:
             opinion, details = review.review_ci(packet, repo.changes, args.muse)
+        elif args.brief:
+            local.start(out, repo, args.days, packet)
         else:
-            prompt = review.INSTRUCTIONS + "\n\n" + json.dumps(packet, indent=2)
-            (out / "review-prompt.txt").write_text(prompt, encoding="utf-8")
-    elif args.review:
-        data = args.review.read_text(encoding="utf-8")
-        opinion = review.validated(data, repo.changes)
-        details = local_details(data)
+            opinion, details = local.collect(args.review, repo, args.days, packet, final=True)
     decision = risk.decide(metrics, opinion or risk.static_review(repo))
     grade = decision["grade"]
     payload = dict(metrics=metrics, assessment=decision, review=details)

@@ -12,9 +12,11 @@ Add only the desired **Actions repository secrets** in the target repo. Never pa
 | `XAI_API_KEY` | [Grok 4.7](https://docs.x.ai/developers/rest-api-reference/inference/responses) |
 | `META_API_KEY` | Only if the repository variable `PR_RISK_MUSE` is set to `wonder-api`, for Muse Wonder |
 
-[Meta limits Muse Wonder Full](https://dev.meta.ai/docs/muse-wonder) to eligible Muse Code subscriptions. An API key cannot select it. For Full, use an isolated, pre-authenticated Muse Code runner you trust, set `PR_RISK_MUSE` to `wonder-full`, and restrict that runner to trusted changes. Do not run untrusted fork code on a persistent self-hosted runner. The default is off. The optional `wonder-api` mode explicitly selects **Muse Wonder 1.0**, a different model.
+[Muse Wonder Full](https://dev.meta.ai/docs/muse-wonder) is available only to eligible Muse Code subscribers. [Meta's CI guidance](https://dev.meta.ai/docs/muse-code/auth) specifies API keys. The Action skips Full and never exports or reuses subscription credentials. The optional `wonder-api` mode explicitly selects **Muse Wonder 1.0**, a different model. This is off by default.
 
-The Action calls configured models independently. With multiple valid reviews it tries synthesis in order **Astra → Neon → Opus**, skipping failed or unavailable reviewers. A lone preferred reviewer supplies the answer directly. Without a successful synthesizer, independent concerns remain visible. Fork PRs and `pull_request_target` events use static analysis only. With no reviews, including the usual Dependabot case, the static report still runs. HTTP failures, timeouts and invalid responses are recorded without logging keys, raw responses or provider error bodies.
+Each enabled reviewer scores all seven dimensions independently, using the same deterministic packet. A spread of four points triggers one blind recheck of the highest and lowest scores. Even a single reviewer requires a separate adjudication pass. The Action tries **Astra → Neon → Opus** in order for adjudication. A full panel uses one request per reviewer, at most one recheck per reviewer and up to three adjudication attempts. Each request has a 120-second timeout. Provider charges apply.
+
+If no preferred orchestrator succeeds, the report marks its grade provisional and preserves individual scores. Without any reviews it runs static analysis only. Fork PRs and `pull_request_target` events always skip model calls. Errors, timeouts and invalid responses are recorded without logging credentials, raw responses or provider error bodies.
 
 ## Existing workflows
 

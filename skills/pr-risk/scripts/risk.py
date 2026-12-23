@@ -135,12 +135,28 @@ def static_review(repo):
                 risks=list(findings.values()), terms=[])
 
 
+def grade(score):
+    return "trivial" if score <= 1 else "low" if score <= 4 else "medium" if score <= 7 else "high"
+
+
 def decide(metrics, review):
     reasons = signals(metrics)
+    # Keep the ordinal heuristic for the static fallback. It must never overrule adjudication.
+    for finding in review["risks"]:
+        finding["residual"] = residual(finding)
+    if "dimensions" in review:
+        review["dimensions"] = {k: dict(row, grade=grade(row["score"])) for k, row in review["dimensions"].items()}
+    if "overall" in review:
+        return dict(grade=grade(review["overall"]), signals=reasons, **review)
+
     floor = 0
     if any(not is_prose(f["path"]) for f in metrics["files"]):
         floor = 2 if len(reasons) >= 2 else 1
-    for finding in review["risks"]:
-        finding["residual"] = residual(finding)
-    worst = max([floor] + [LEVELS.index(r["residual"]) for r in review["risks"]])
-    return dict(grade=LEVELS[worst], signals=reasons, floor=LEVELS[floor], **review)
+    risks = sorted(review["risks"], key=lambda r: -LEVELS.index(r["residual"]))
+    worst = max([floor] + [LEVELS.index(r["residual"]) for r in risks])
+    provisional = sorted(review.get("dimensions", {}).values(), key=lambda d: -d["score"])
+    steps = [d["remediation"] for d in provisional] + [r["check"] for r in risks]
+    if provisional:
+        worst = max(worst, LEVELS.index(provisional[0]["grade"]))
+    return dict(grade=LEVELS[worst], signals=reasons, floor=LEVELS[floor],
+                mitigations=list(dict.fromkeys(steps))[:5], **review)

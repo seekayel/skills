@@ -11,7 +11,22 @@ A grade prioritizes human review. It is an ordinal estimate, not a measured prob
 - **Coupling** estimates fan-in as distinct files importing a module, and fan-out as distinct outbound dependencies, including external imports. It uses Python ASTs and static import patterns for JS/TS, Java, Kotlin, Go, Rust and common C/C++ extensions. In-degree is a local centrality measure. Aliases, dynamic loading, ambiguous package roots and runtime calls can escape the graph. Matched tests and workflow definitions are leads, never proof of coverage.
 - **Discoverability** assumes passing CI. Easy means a direct check or immediate symptom is likely to expose a failure, moderate means partial protection, and hard means a plausible silent escape. Check the failure's runtime trigger and impact independently. A startup outage and a silent data error can be equally severe while requiring very different scrutiny.
 
-## Decision rules
+## Adjudicated scores
+
+Each reviewer evaluates complexity, entropy, churn, coupling, probability, severity and discoverability on the same integer risk scale. Higher always means greater risk, including **harder detection**. Keep impact separate from runtime likelihood and the chance of missing a bug after CI passes.
+
+| Score | Grade | Interpretation |
+| --- | --- | --- |
+| 0–1 | trivial | Negligible exposure or an obvious, immediately detected problem |
+| 2–4 | low | Limited impact or a narrow, well-checked change |
+| 5–7 | medium | Credible failure or uncertainty that warrants targeted checks |
+| 8–10 | high | Material exposure, severe consequences or a major blind spot |
+
+Reviewers see measured inputs and bounded source excerpts, never a script-generated grade. At a spread of four points, ask the highest and lowest scorers to recheck only disputed dimensions once. Keep a failed recheck's original score. The orchestrator checks each claim against the evidence, addresses minority concerns and assigns seven final scores and an independent overall score. The runner maps scores to grades. Neither averaging nor the provisional rules override that decision. The bands and divergence trigger are adjustable policy choices in the scripts.
+
+## Provisional rules
+
+Without reviewers there are no subjective scores. The runner provides a static estimate. When reviewers respond but no orchestrator succeeds, use the highest reported score per dimension, flag the absence of synthesis and take the higher of those bands and the static rule applied to their findings.
 
 The severity ladder is **trivial → low → medium → high**. For each credible failure, start at its severity, lower one band for unlikely occurrence and one for easy detection, and raise one for a likely, hard-to-detect nontrivial failure. Clamp to the ladder. The grade is the highest residual risk or the structural floor, whichever is greater.
 

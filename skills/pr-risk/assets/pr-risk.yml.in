@@ -25,6 +25,6 @@ jobs:
           gemini-api-key: ${{ secrets.GEMINI_API_KEY }}
           anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
           xai-api-key: ${{ secrets.XAI_API_KEY }}
-          # Optional. Full requires an authenticated Muse Code runner.
+          # Optional. The Wonder API model is distinct from Muse Wonder Full.
           muse: ${{ vars.PR_RISK_MUSE || 'off' }}
           meta-api-key: ${{ secrets.META_API_KEY }}

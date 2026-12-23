@@ -19,7 +19,7 @@ inputs:
   xai-api-key:
     description: Optional xAI key for Grok 4.7
   muse:
-    description: off, wonder-full (pre-authenticated Muse Code runner) or wonder-api (different model)
+    description: off or wonder-api (explicitly selects Muse Wonder, not Wonder Full)
     default: 'off'
   meta-api-key:
     description: Optional Meta key for the explicitly selected Muse Wonder API model

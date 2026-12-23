@@ -1,21 +1,33 @@
 # Local reviewers
 
-The agent the developer invoked is the coordinator. The local script makes no model requests. Use the host's permitted delegation or already authenticated, noninteractive CLIs for the following reviewers. Respect the developer's provider restrictions. A local CLI can send code to its own provider. Check authorization before sharing private material, including with a second provider.
+The host agent coordinates the review. The local runner makes no model requests. Check every named model against the host's actual catalog, permissions, authentication and the provider's terms. A local agent can send code to its provider. Respect the developer's restrictions on sharing code. Skip unavailable or unauthorized routes and never substitute a similar model, copy a login token, start a new login or bypass a sandbox.
 
-| Reviewer | Model to look for | Local route |
+| File stem | Model | Authorized local route to check |
 | --- | --- | --- |
-| Claude Opus 5.5 | `claude-opus-5-5` | Claude Code |
-| Claude Fable 5.2 | `claude-fable-5-2` | Claude Code |
-| Codex Astra 6.3 | `gpt-6.3-astra` | Codex |
-| Gemini 4 Neon | `gemini-4-neon` | Gemini, Antigravity or a host offering Neon |
-| Grok 4.7 | `grok-4.7` | Grok or a host offering the model |
-| Muse Wonder Full | `muse-wonder-full-1.0` | Muse Code with subscription access |
+| `astra` | `gpt-6.3-astra` | Codex |
+| `neon` | `gemini-4-neon` | Gemini, Antigravity or a host offering Neon |
+| `opus` | `claude-opus-5-5` | Claude Code |
+| `fable` | `claude-fable-5-2` | Claude Code |
+| `grok` | `grok-4.7` | Grok Build or a host offering Grok |
+| `muse` | `muse-wonder-full-1.0` | Eligible [Muse Code](https://dev.meta.ai/docs/muse-wonder) session only |
 
-Use model IDs confirmed by the local catalog. Do not silently substitute similar names. Count the current model once. Skip missing models or a CLI that would require interactive login, new permissions or untrusted tools.
+Use an authenticated, supported session for Muse Wonder Full only when the plan and the developer's data policy allow it. [Meta restricts subscription credentials to Muse Code](https://dev.meta.ai/docs/muse-code/subscriptions). Contributor mode may allow training on submitted content. Do not export credentials or automate a subscription through a generic API client.
 
-In T3 Code, check `orchestrator_capabilities` and use the supported review delegation for eligible providers. In another host use its own model and subagent tools. Give each reviewer only the prompt file contents, independently. Request one read-only JSON response, no tools, edits, further delegation or external actions. Let the host enforce its limits. Record timeouts and failures without retry loops.
+## First pass
 
-Where the host permits local CLIs, these are example invocations from an empty temporary directory. Confirm the installed flags with `--help`. Use a bounded timeout and a different output file for each model. Do not run them from the untrusted checkout or bypass safety checks.
+- In T3 Code use the host's provider catalog and supported review delegation. Elsewhere use the host's own model and subagent tools or permitted authenticated CLI interfaces. Give each reviewer the contents of `$BRIEF/review-prompt.txt` and the change intent. Use a fresh context, no PR link, target score, other opinions, tools, edits, further delegation or external actions. If the prompt needs a file transfer, allow only reading the prompt and writing that reviewer's response outside the checkout.
+- Save one returned JSON object per reviewer as `$BRIEF/reviews/<stem>.json`. The prompt supplies the schema. Collect the scores even from the model that will later orchestrate, keeping the two passes separate. If independent delegation to your own model is impossible, record your blind judgment before reading other responses. Use `reviews/host.json` only when no listed model is available. Never duplicate a vote or invent a missing score.
+- Edit the generated `$BRIEF/session.json` to set `orchestrator` to the real coordinating model and `skipped` to brief reasons for each missing stem. Keep `snapshot` unchanged. Leave failed responses out of the reviews directory. Run `--panel "$BRIEF"` as in the skill.
+
+## Recheck and decide
+
+For each generated `challenges/<stem>.txt`, give only that prompt to the same model. It includes the deterministic evidence, that model's own contested judgments and focused counterchecks. Save a response with only the requested dimensions to `challenges/<stem>.json`. If a recheck fails, omit the reply. Refresh with `--panel "$BRIEF"` once. Do not chase consensus.
+
+Only the orchestrator sees the complete set of responses. Validate claims against changed lines and use the refreshed prompt to write `decision.json`. Choose final scores independently of the vote count. Inspect near-synonyms such as validation and verification before assuming a new concept. The report records both initial and revised judgments for challenges. Start again with `--brief` if the diff changed.
+
+## CLI examples
+
+Where the host and plan permit, confirm installed flags with `--help`. Use an empty temporary working directory, a bounded timeout and separate output files. Do not put private excerpts in process arguments. Prefer native read-only delegation if the CLI cannot reliably disable tools and external actions.
 
 ```bash
 codex exec --model gpt-6.3-astra --sandbox read-only --skip-git-repo-check \
@@ -25,9 +37,6 @@ claude --print --model claude-opus-5-5 --tools "" --strict-mcp-config \
 claude --print --model claude-fable-5-2 --tools "" --strict-mcp-config \
   --no-session-persistence < "$PROMPT"
 gemini --model gemini-4-neon --approval-mode plan --prompt "Return only the requested JSON." < "$PROMPT"
-muse exec --model muse-wonder-full-1.0 --max-model-steps 1 --no-session-log --prompt-file "$PROMPT"
 ```
 
-For Grok 4.7, prefer the host's Grok provider or the authenticated [Grok Build ACP interface](https://docs.grok.com/build/cli/headless-scripting). Its single-prompt flag accepts the prompt as a process argument and can expose a private diff in the process list.
-
-For any other authenticated host, pass the same prompt using its documented read-only review interface. If the local agent cannot delegate, it can still produce the full assessment. Check each claim directly. Preserve credible minority concerns and discard unsupported ones. The host should report who actually reviewed, even when all other reviewers are unavailable.
+For Grok 4.7 prefer the host's provider or the authenticated [Grok Build ACP interface](https://docs.grok.com/build/cli/headless-scripting). Its single-prompt flag can expose a private diff in the process list.

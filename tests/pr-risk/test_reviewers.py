@@ -13,9 +13,18 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "skills/pr-risk/scr
 
 import report
 import review
+import risk
+import scoring
 from changes import Change
 
-VALID = json.dumps({"summary": "A small edit.", "risks": [], "terms": []})
+def vote(value=3):
+    return dict(summary="A small edit.", risks=[], terms=[],
+                dimensions={key: dict(score=value, reason="One line in a.py.", remediation=f"Check {key}.")
+                            for key in scoring.QUESTIONS})
+
+
+VALID = json.dumps(vote())
+FINAL = json.dumps(dict(vote(), overall=4, mitigations=["Exercise the affected path."]))
 PACKET = {"patches": [{"file": "a.py", "diff": "+pass"}], "patch_truncated": False}
 KEYS = {env: name + "-fake-token" for name, (_, env) in review.MODELS.items() if env}
 
@@ -58,13 +67,15 @@ class Reviewers(unittest.TestCase):
                 self.assertFalse(body["store"])
                 reply = {"output": [{"type": "reasoning"}, {"type": "message", "content": [
                     {"type": "output_text", "text": VALID}]}]}
+            if "reviews" in json.loads(user):
+                reply["output"][1]["content"][0]["text"] = FINAL
             calls.append((model, json.loads(user)))
             return io.BytesIO(json.dumps(reply).encode())
 
         with patch.dict(os.environ, keys, clear=True), patch("urllib.request.build_opener") as transport:
             transport.return_value.open.side_effect = send
             opinion, info = review.review_ci(PACKET, self.changes, "wonder-api")
-        self.assertEqual(opinion, json.loads(VALID))
+        self.assertEqual(opinion, json.loads(FINAL))
         self.assertEqual(info["orchestrator"], "astra")
         self.assertEqual(len(calls), 7)
         self.assertEqual(len({m for m, _ in calls[:-1]}), 6)
@@ -82,13 +93,14 @@ class Reviewers(unittest.TestCase):
                     raise TimeoutError("do not print credentials")
                 if name == "neon":
                     return "malformed"
+                return FINAL
             return VALID
 
         with patch.dict(os.environ, KEYS, clear=True), patch.object(review, "request_review", respond):
             opinion, info = review.review_ci(PACKET, self.changes)
         self.assertEqual(sequence, ["astra", "neon", "opus"])
         self.assertEqual(info["orchestrator"], "opus")
-        self.assertEqual(opinion, json.loads(VALID))
+        self.assertEqual(opinion, json.loads(FINAL))
         self.assertNotIn("credentials", json.dumps(info))
 
     def test_unavailable_providers_and_no_quiet_muse_substitution(self):
@@ -102,16 +114,12 @@ class Reviewers(unittest.TestCase):
             review.review_ci(dict(PACKET, patches=[]), self.changes)
         api.assert_not_called()
 
-    def test_muse_code_runner_gets_no_api_keys_or_checkout(self):
-        with patch.dict(os.environ, {"META_API_KEY": "private", "PATH": "/bin", "HOME": "/home/fixture"}, clear=True), \
-                patch("shutil.which", return_value="/bin/muse"), patch("subprocess.run") as cli:
-            cli.return_value.stdout = VALID.encode()
-            opinion, details = review.review_ci(PACKET, self.changes, "wonder-full")
-        self.assertIn("muse-wonder-full-1.0", cli.call_args.args[0])
-        self.assertNotIn("META_API_KEY", cli.call_args.kwargs["env"])
-        self.assertFalse(Path(cli.call_args.kwargs["cwd"]).exists())
-        self.assertEqual(details["orchestrator"], "combined without synthesis")
-        self.assertIsNotNone(opinion)
+    def test_no_subscription_muse_automation_in_ci(self):
+        with patch.dict(os.environ, {"META_API_KEY": "private"}, clear=True), patch("subprocess.run") as cli:
+            opinion, details = review.review_ci(PACKET, self.changes)
+        cli.assert_not_called()
+        self.assertIn("local Muse Code", details["reviewers"]["muse"]["status"])
+        self.assertIsNone(opinion)
 
     def test_invalid_or_failed_review_is_never_an_approval(self):
         def respond(name, *args):
@@ -128,16 +136,18 @@ class Reviewers(unittest.TestCase):
         self.assertEqual(details["reviewers"]["neon"]["status"], "invalid response")
         self.assertNotIn("private", json.dumps(details))
 
-    def test_one_key_one_call(self):
+    def test_one_reviewer_still_gets_separate_adjudication(self):
         with patch.dict(os.environ, {"GEMINI_API_KEY": "test"}, clear=True), \
-                patch.object(review, "request_review", return_value=VALID) as request:
+                patch.object(review, "request_review", side_effect=[VALID, FINAL]) as request:
             _, details = review.review_ci(PACKET, self.changes)
         self.assertEqual(details["orchestrator"], "neon")
-        self.assertEqual(request.call_count, 1)
+        self.assertEqual(request.call_count, 2)
+        self.assertEqual(request.call_args_list[0].args[3], scoring.INSTRUCTIONS)
+        self.assertEqual(request.call_args_list[1].args[3], scoring.SYNTHESIS)
 
     def test_unsynthesized_findings_keep_the_stronger_credible_concern(self):
         shared = dict(file="a.py", line=1, kind="Regression", discoverability="hard", probability="possible")
-        reviews = {s: dict(risks=[dict(shared, severity=s)], terms=[]) for s in ("low", "high")}
+        reviews = {s: dict(vote(), risks=[dict(shared, severity=s)]) for s in ("low", "high")}
         result = review.combine(reviews)
         self.assertEqual(len(result["risks"]), 1)
         self.assertEqual(result["risks"][0]["severity"], "high")
@@ -148,5 +158,85 @@ class Reviewers(unittest.TestCase):
         self.assertNotIn("\n", report.code("\n## spoofed"))
         for line in (0, False, 2):
             with self.assertRaises(ValueError):
-                review.validated(json.dumps({"summary": "Okay", "terms": [],
-                    "risks": [{"file": "a.py", "line": line}]}), self.changes)
+                scoring.validated(json.dumps(dict(vote(), risks=[{"file": "a.py", "line": line}])), self.changes)
+
+    def test_blind_challenges_only_for_extremes_and_only_on_contested_dimensions(self):
+        calls = []
+
+        def respond(name, model, key, instructions, data):
+            args = json.loads(data)
+            calls.append((name, args))
+            if "reviews" in args:
+                self.assertEqual(instructions, scoring.SYNTHESIS)
+                self.assertEqual(args["unresolved"], ["severity"])
+                self.assertEqual(args["reviews"]["astra"]["dimensions"]["severity"]["score"], 6)
+                return FINAL
+            if "prior" in args:
+                self.assertNotIn("reviews", args)
+                self.assertNotIn("challenges", args)
+                self.assertEqual(list(args["questions"]), ["severity"])
+                self.assertIn(name, ("astra", "opus"))
+                self.assertEqual(args["prior"]["severity"]["reason"], name)
+                if name == "opus":
+                    raise TimeoutError()
+                return json.dumps(dict(dimensions={"severity": vote(6)["dimensions"]["severity"]}))
+            self.assertEqual(args, PACKET)
+            first = vote()
+            first["dimensions"]["severity"].update(score={"astra": 10, "neon": 5, "opus": 2, "fable": 5}[name],
+                                                  reason=name)
+            return json.dumps(first)
+
+        keys = {k: v for k, v in KEYS.items() if k != "XAI_API_KEY"}
+        with patch.dict(os.environ, keys, clear=True), patch.object(review, "request_review", respond):
+            opinion, info = review.review_ci(PACKET, self.changes)
+        self.assertEqual(len(calls), 7)
+        self.assertEqual(info["challenges"]["astra"]["initial"]["severity"]["score"], 10)
+        self.assertEqual(info["challenges"]["opus"]["status"], "unavailable or timed out")
+        self.assertEqual(info["reviews"]["opus"]["dimensions"]["severity"]["score"], 2)
+        self.assertEqual(opinion["overall"], 4)
+        explanation = "\n".join(report.reviewers(info))
+        self.assertIn("severity 10 → 6", explanation)
+        self.assertIn("remains on severity", explanation)
+
+    def test_challenge_boundary_and_invalid_recheck(self):
+        self.assertFalse(scoring.challenges(dict(x=vote(2), y=vote(5))))
+        self.assertEqual(len(scoring.challenges(dict(x=vote(2), y=vote(6)))), 2)
+        with self.assertRaises(ValueError):
+            scoring.ratings(vote(), ["coupling"])
+
+    def test_no_preferred_orchestrator_is_explicit_and_keeps_ratings(self):
+        with patch.dict(os.environ, {"XAI_API_KEY": "demo"}, clear=True), \
+                patch.object(review, "request_review", return_value=VALID) as request:
+            opinion, info = review.review_ci(PACKET, self.changes)
+        self.assertEqual(request.call_count, 1)
+        self.assertEqual(info["orchestrator"], "provisional")
+        self.assertNotIn("overall", opinion)
+        self.assertEqual(opinion["dimensions"], vote()["dimensions"])
+
+    def test_scores_must_be_complete_justified_integers(self):
+        for bad in (-1, 11, 4.0, True, "4", None):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                scoring.validated(json.dumps(vote(bad)), self.changes)
+        for key in ("reason", "remediation"):
+            invalid = vote()
+            invalid["dimensions"]["churn"][key] = "   "
+            with self.assertRaises(ValueError):
+                scoring.validated(json.dumps(invalid), self.changes)
+        partial = vote()
+        partial["dimensions"].pop("entropy")
+        with self.assertRaises(ValueError):
+            scoring.validated(json.dumps(partial), self.changes)
+        for bad in ([], [" "], ["one", "One"], list("abcdef")):
+            with self.assertRaises(ValueError):
+                scoring.validated(json.dumps(dict(vote(), overall=4, mitigations=bad)), self.changes, True)
+        with self.assertRaises(ValueError):
+            scoring.validated(VALID, self.changes, True)
+
+    def test_overall_comes_from_adjudication_even_when_structural_signals_are_high(self):
+        metrics = dict(files=[dict(path="x", excluded=True)], terms=[],
+                       diffusion=dict(lines=500, files=8, subsystems=2, entropy=.8))
+        for value, label in enumerate(["trivial"] * 2 + ["low"] * 3 + ["medium"] * 3 + ["high"] * 3):
+            final = risk.decide(metrics, dict(vote(value), overall=value, mitigations=["Test it."]))
+            self.assertEqual(final["grade"], label)
+            self.assertEqual({d["grade"] for d in final["dimensions"].values()}, {label})
+            self.assertNotIn("floor", final)

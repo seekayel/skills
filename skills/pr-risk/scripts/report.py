@@ -46,36 +46,84 @@ def terminology(metrics, decision):
     return lines or ["- No new terms or changes in meaning identified."]
 
 
-def render(metrics, decision, review, summary=False):
+def scorecard(decision, review):
+    dimensions = decision.get("dimensions", {})
+    votes = review.get("reviews", {})
+    if not dimensions:
+        return ["**Static estimate.** No completed subjective review. Individual scores are unavailable.", ""]
+    lines = ["## Risk scores", "",
+             "Higher means riskier. Discoverability scores the chance of escaping detection after green CI.", "",
+             "| Dimension | Final risk |" + "".join(f" {name.title()} |" for name in votes),
+             "| --- | --- |" + " ---: |" * len(votes)]
+    for key, row in dimensions.items():
+        cells = "".join(f' {v["dimensions"][key]["score"]}/10 |' for v in votes.values())
+        lines.append(f'| {key.title()} | **{row["grade"]}** · {row["score"]}/10 |' + cells)
+    total = f' · {decision["overall"]}/10' if "overall" in decision else " (provisional)"
+    lines += [f'| **Overall** | **{decision["grade"]}**{total} |' + " — |" * len(votes), "",
+              "0–1 trivial · 2–4 low · 5–7 medium · 8–10 high", ""]
+    return lines
+
+
+def reasoning(dimensions):
+    return [f'- **{k.title()} · {row["score"]}/10** — {plain(row["reason"])} '
+            f'**Reduce risk** — {plain(row["remediation"])}' for k, row in dimensions.items()]
+
+
+def reviewers(review, expanded=True):
+    if not review.get("reviewers"):
+        return []
+    lines = ["", "### Reviewers", ""]
+    for name, row in review["reviewers"].items():
+        extra = f' · synthesis {plain(row["synthesis"])}' if "synthesis" in row else ""
+        lines.append(f'- {name.title()} · {code(row["model"])} · {plain(row["status"])}{extra}')
+    if review.get("challenges"):
+        lines.extend(["", "**Blind rechecks**", ""])
+        for name, check in review["challenges"].items():
+            latest = review["reviews"][name]["dimensions"]
+            moves = ", ".join(f'{key} {row["score"]} → {latest[key]["score"]}'
+                              for key, row in check["initial"].items())
+            lines.append(f'- {name.title()} · {moves} · {plain(check["status"])}')
+        if review.get("unresolved"):
+            lines += ["", "A spread of at least four points remains on " + ", ".join(review["unresolved"]) + "."]
+    if expanded:
+        for name, vote in review.get("reviews", {}).items():
+            lines += ["", f"<details><summary>{name.title()} · evidence and remediation</summary>", "",
+                      *reasoning(vote["dimensions"]), "", "</details>"]
+    return lines
+
+
+def render(metrics, decision, review, summary=False, expanded=True):
     files, spread = metrics["files"], metrics["diffusion"]
     risks = sorted(decision["risks"], key=lambda r: -LEVELS.index(r["residual"]))
     origin = review["orchestrator"]
-    mode = "Static analysis only" if origin == "static" else f"Review by {plain(origin)}"
+    mode = {"static": "Static analysis only", "provisional": "No successful synthesis"}.get(
+        origin, f"Orchestrated by {plain(origin)}")
     scope = f'{metrics["base"][:10]}…{metrics["head"][:10]}' + (" + local edits" if metrics["worktree"] else "")
     lines = [f'# PR risk · {decision["grade"].upper()}', "",
              f'{code(scope)} · {len(files)} changed files · {mode}', "",
-             plain(decision["summary"]), ""]
+             plain(decision["summary"]), "", *scorecard(decision, review)]
+    if decision["mitigations"]:
+        lines += ["## Top mitigations", ""]
+        lines += [f"{i}. {plain(step)}" for i, step in enumerate(decision["mitigations"], 1)]
+        lines.append("")
     if decision["signals"]:
-        lines += [f'**Review signals** · {" · ".join(decision["signals"])}. '
-                  f'Structural floor is **{decision["floor"]}**.', ""]
+        lines += [f'**Review signals** · {" · ".join(decision["signals"])}.', ""]
     if review.get("patch_truncated") and origin != "static":
-        lines += ["> The reviewer saw a partial patch. Check the remaining changes before relying on this assessment.", ""]
+        lines += ["> The review packet contained a partial patch. Check the omitted changes.", ""]
     excluded = [f for f in files if f["excluded"]]
     if excluded:
         notes = ", ".join(f'{code(f["path"])} ({f["excluded"]})' for f in excluded[:6])
         lines += [f'> {len(excluded)} files excluded from source metrics and reviewer excerpts, including {notes}.', ""]
+    if decision.get("dimensions"):
+        lines += ["### Basis for the scores", "", *reasoning(decision["dimensions"]), ""]
     lines += ["## Risk Measures", ""]
     lines += complexity_section(files)
     lines += entropy_section(spread, metrics["terms"])
     lines += churn_section(metrics, files)
     lines += coupling_section(files)
     lines += scenario_sections(metrics, risks)
-    lines += human_summary(metrics, decision, risks, summary)
-    if review.get("reviewers"):
-        lines += ["", "### Reviewers", ""]
-        for row in review["reviewers"].values():
-            extra = f' · synthesis {plain(row["synthesis"])}' if "synthesis" in row else ""
-            lines.append(f'- {code(row["model"])} · {plain(row["status"])}{extra}')
+    lines += human_summary(metrics, decision, summary)
+    lines += reviewers(review, expanded)
     return "\n".join(lines) + "\n"
 
 
@@ -162,10 +210,8 @@ def scenario_sections(metrics, risks):
     return lines
 
 
-def human_summary(metrics, decision, risks, summary):
+def human_summary(metrics, decision, summary):
     lines = ["", "## Human Summary", ""]
-    if risks:
-        lines += [f'**First check** — {plain(risks[0]["check"])}', ""]
     if not summary:
         lines += ["![Repository treemap](treemap.svg)", ""]
     lines += ["Green shows added lines, red shows removals and yellow shows paired replacements. "

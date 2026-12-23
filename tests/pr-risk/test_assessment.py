@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "skills/pr-risk/scr
 
 import measures
 import risk
+import scoring
 import treemap
 from changes import Change
 
@@ -94,18 +95,48 @@ class Assessment(unittest.TestCase):
         for text in ("ledger.charge", "assert check(10)", "return x > 0", "pytest"):
             self.assertIn(text, packet)
         self.assertEqual(brief["metrics"], m)
-        opinion = {"summary": "Check the accepted range.", "reviewers": {"host": "reviewed"}, "risks": [
+        dims = {d: dict(score=3, reason="One predicate changed.", remediation=f"Check {d}.")
+                for d in scoring.QUESTIONS}
+        opinion = {"summary": "Check the accepted range.", "dimensions": dims, "risks": [
             dict(file="app/orders.py", line=4, kind="Order validation", probability="possible",
                  severity="high", discoverability="hard", trigger="Input at the boundary.",
                  impact="An invalid order is charged.", gap="Only positive inputs are tested.",
                  check="Verify zero is rejected.")],
             "terms": [{"term": "verification", "definition": "An extra order check.", "previous": ""}]}
-        answer = self.root / "agent.json"
-        answer.write_text(json.dumps(opinion))
-        final, temp = self.run_cli(*scope, "--review", str(answer))
+        session = json.loads((temp / "session.json").read_text())
+        session["skipped"] = {k: "No access" for k in session["skipped"]}
+        session["orchestrator"] = "Example host"
+        (temp / "session.json").write_text(json.dumps(session))
+        (temp / "reviews/astra.json").write_text(json.dumps(opinion))
+        dims["probability"]["score"] = 9
+        (temp / "reviews/neon.json").write_text(json.dumps(opinion))
+        command = [sys.executable, "-IB", str(SCRIPTS / "assess.py"), *scope, "--panel", str(temp)]
+        subprocess.run(command, cwd=self.repo, env=self.env, capture_output=True, check=True)
+        self.assertIn('"prior":{"probability"', (temp / "challenges/neon.txt").read_text())
+        dims["probability"]["score"] = 5
+        (temp / "challenges/neon.json").write_text(json.dumps({"dimensions": {"probability": dims["probability"]}}))
+        subprocess.run(command, cwd=self.repo, env=self.env, capture_output=True, check=True)
+        self.assertIn('"unresolved":[]', (temp / "orchestrator-prompt.txt").read_text())
+        (temp / "decision.json").write_text(json.dumps(dict(opinion, overall=8, mitigations=["Verify rejection."])))
+        final, temp = self.run_cli(*scope, "--review", str(temp))
         self.assertEqual(final["assessment"]["grade"], "high")
-        self.assertEqual(final["review"]["reviewers"]["host"]["status"], "reviewed")
-        self.assertIn("An extra order check.", (temp / "report.md").read_text())
+        self.assertEqual(final["review"]["reviewers"]["neon"]["status"], "reviewed")
+        self.assertEqual(final["review"]["orchestrator"], "Example host")
+        markdown = (temp / "report.md").read_text()
+        for text in ("An extra order check.", "Verify rejection.", "probability 9 → 5", "Astra | Neon",
+                     "| Probability | **medium** · 5/10 | 3/10 | 5/10 |", "**Overall** | **high** · 8/10"):
+            self.assertIn(text, markdown)
+
+    def test_local_session_cannot_mix_revisions(self):
+        self.write("a.py", "pass\n")
+        self.commit()
+        self.write("a.py", "print('before')\n")
+        _, folder = self.run_cli("--base", "HEAD", "--brief")
+        self.write("a.py", "print('after')\n")
+        result = subprocess.run([sys.executable, "-IB", str(SCRIPTS / "assess.py"), "--base", "HEAD",
+                                 "--panel", str(folder)], cwd=self.repo, env=self.env, capture_output=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(b"differs from the review brief", result.stderr)
 
     def test_worktree_index_untracked_and_safe_paths(self):
         self.write("clean.py", "print(1)\n")
