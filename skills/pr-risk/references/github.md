@@ -1,0 +1,25 @@
+# GitHub Actions setup
+
+From the consumer checkout, run the installed skill's `scripts/install-action` once. It writes [the workflow template](../assets/pr-risk.yml.in) to `.github/workflows/pr-risk.yml` and pins the Action to the current main commit of `seekayel/skills`. Pass a trusted, published 40-character commit SHA as its only argument to pin a particular version. It does not commit, push, or overwrite a workflow. Review the pinned code before giving it credentials. To upgrade, review the new commit and update the pin.
+
+Add only the desired **Actions repository secrets** in the target repo. Never paste key values into a prompt, workflow or terminal command. Each configured provider receives bounded diff and source excerpts (including direct callers and dependencies), names, metrics and selected test and CI snippets. During synthesis the orchestrator also receives the other reviewers' structured findings. Provider usage and data policies apply. Use only approved providers for the codebase.
+
+| Secret | Reviewers |
+| --- | --- |
+| `OPENAI_API_KEY` | [GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra) |
+| `GEMINI_API_KEY` | [Gemini 4 Neon](https://docs.cloud.google.com/gemini/platform/models/gemini/4-neon) |
+| `ANTHROPIC_API_KEY` | [Claude Opus 5.5 and Claude Fable 5.2](https://platform.claude.com/docs/en/models/overview) |
+| `XAI_API_KEY` | [Grok 4.7](https://docs.x.ai/developers/rest-api-reference/inference/responses) |
+| `META_API_KEY` | Only if the repository variable `PR_RISK_MUSE` is set to `wonder-api`, for Muse Wonder |
+
+[Meta limits Muse Wonder Full](https://dev.meta.ai/docs/muse-wonder) to eligible Muse Code subscriptions. An API key cannot select it. For Full, use an isolated, pre-authenticated Muse Code runner you trust, set `PR_RISK_MUSE` to `wonder-full`, and restrict that runner to trusted changes. Do not run untrusted fork code on a persistent self-hosted runner. The default is off. The optional `wonder-api` mode explicitly selects **Muse Wonder 1.0**, a different model.
+
+The Action calls configured models independently. With multiple valid reviews it tries synthesis in order **Astra → Neon → Opus**, skipping failed or unavailable reviewers. A lone preferred reviewer supplies the answer directly. Without a successful synthesizer, independent concerns remain visible. Fork PRs and `pull_request_target` events use static analysis only. With no reviews, including the usual Dependabot case, the static report still runs. HTTP failures, timeouts and invalid responses are recorded without logging keys, raw responses or provider error bodies.
+
+## Existing workflows
+
+Use a Linux runner with Python 3.9+, `venv` and Git. Check out full history with credential persistence disabled. The Action at `seekayel/skills/skills/pr-risk@<trusted-sha>` defaults to the event's PR base and head SHAs and calculates their merge base. On other events set both `base` and `head` explicitly. Set `days` to change the 90-day window. Pass keys as shown in the template, only to the Action step.
+
+The job summary shows the grade, measures, reviewers and a download link. The 14-day artifact contains `report.md`, `assessment.json` and `treemap.svg`. Unzip together to view the map in a Markdown viewer or open the SVG directly. The Action exposes `risk`, `directory` and `artifact-url`. Use `steps.risk.outputs.risk` in a later step if a repository wants a gate. Grades alone do not fail a job.
+
+The template uses [pull_request with read-only access](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target). Never switch to `pull_request_target` to obtain fork secrets. The analyzer reads Git objects and does not build the PR or run its tests. Treat results as advisory. Common sensitive filenames are omitted, but this is not a secret scanner. Keep provider keys unset for static-only runs or code that must stay inside the runner.

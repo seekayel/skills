@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Use a private environment, never the project's packages or startup files.
+set -euo pipefail
+here="$(cd "$(dirname "$0")" && pwd -P)"
+stamp="$(python3 -I -c 'import hashlib, sys; print(sys.implementation.cache_tag, hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest()[:12], sep="-")' "$here/requirements.txt")"
+venv="${XDG_CACHE_HOME:-$HOME/.cache}/pr-risk/$stamp"
+if [[ ! -f "$venv/ready" || ! -x "$venv/bin/python" ]]; then
+  python3 -Im venv "$venv"
+  "$venv/bin/python" -Im pip --isolated install --disable-pip-version-check --quiet \
+    --require-hashes --only-binary=:all: -r "$here/requirements.txt"
+  touch "$venv/ready"
+fi
+exec "$venv/bin/python" -IB "$here/assess.py" "$@"

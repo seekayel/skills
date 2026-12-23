@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Run in the consumer repository. Pin the reviewed action, never overwrite a workflow.
+set -euo pipefail
+here="$(cd "$(dirname "$0")" && pwd -P)"
+target="$(git rev-parse --show-toplevel)/.github/workflows/pr-risk.yml"
+if [[ -e "$target" || -L "$target" ]]; then
+  echo "Workflow already exists at $target. Compare with $here/../assets/pr-risk.yml.in." >&2
+  exit 1
+fi
+sha="${1:-$(git ls-remote --exit-code https://github.com/seekayel/skills.git refs/heads/main | cut -f1)}"
+if [[ ! "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+  echo 'Expected a published 40-character commit SHA from seekayel/skills.' >&2
+  exit 1
+fi
+mkdir -p "$(dirname "$target")"
+set -C
+sed "s|seekayel/skills/skills/pr-risk@PR_RISK_SHA|seekayel/skills/skills/pr-risk@$sha|" \
+  "$here/../assets/pr-risk.yml.in" > "$target"
+printf 'Created %s using seekayel/skills at %s\n' "$target" "$sha"
