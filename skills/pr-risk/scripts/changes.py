@@ -5,6 +5,7 @@ import re
 import subprocess
 import time
 from dataclasses import dataclass, field
+from difflib import unified_diff
 from pathlib import Path, PurePosixPath
 
 MAX_BYTES = 1_048_576
@@ -18,6 +19,11 @@ GENERATED_HEADER = re.compile(
 SENSITIVE = re.compile(
     r"(^|/)(\.env(\..*)?|\.npmrc|\.pypirc|\.netrc|id_(rsa|ed25519)|"
     r".*\.(key|pem|pfx|p12|jks)|(?:credentials|secrets?)\.(json|ya?ml|toml))$", re.I)
+# Exclude the entire source on high-confidence matches, including adjacent test or caller excerpts.
+CREDENTIAL = re.compile(
+    rb"-----BEGIN (?:[A-Z0-9]+ )?PRIVATE KEY-----|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b"
+    rb"|\b(?:gh[pousr]_|github_pat_|sk-|xai-|AIza)[A-Za-z0-9_-]{24,}"
+    rb"""|(?i:\b(?:password|api[_-]?key|access[_-]?token|client[_-]?secret)\b["']?\s*[:=]\s*["'][^\s"']{16,}["'])""")
 TEST = re.compile(r"(^|/)(__tests__|tests?|specs?|e2e)(/|$)|(^|/)test_|[._-](test|spec)s?\.|Test(s)?\.")
 CI = re.compile(r"^([.]github/workflows/|[.]circleci/|[.]gitlab-ci|Jenkinsfile|azure-pipelines)")
 DOC = re.compile(r"\.(mdx?|rst|txt|adoc)$|(^|/)(LICENSE|NOTICE|AUTHORS)$", re.I)
@@ -53,6 +59,8 @@ def hunks(patch):
             elif line.startswith(" "):
                 old += 1
                 new += 1
+    if added or deleted:
+        yield old - deleted, deleted, new - added, added
 
 
 @dataclass
@@ -65,6 +73,7 @@ class Change:
     after: str = ""
     excluded: str = ""
     runs: list = field(default_factory=list)
+    unmeasured_base: str = ""
 
     def __post_init__(self):
         if SENSITIVE.search(self.path) or SENSITIVE.search(self.old_path):
@@ -79,8 +88,17 @@ class Change:
         if side == "base":
             self.before = source
         else:
+            if self.excluded:
+                # Never send a patch containing the excluded base. Treat the readable head as all new.
+                self.unmeasured_base, self.excluded = self.excluded, ""
+                self.before, self.patch, self.runs = "", "", []
             self.after = source
-            if not self.patch and source:
+            if not self.patch and self.status == "M":
+                # Git reports a staged deletion and an untracked replacement separately.
+                lines = unified_diff(self.before.splitlines(True), source.splitlines(True), lineterm="")
+                self.patch = "\n".join(line.removesuffix("\n") for line in lines)
+                self.runs = list(hunks(self.patch))
+            elif not self.patch and source:
                 self.runs = [(0, 0, 1, line_count(source))]
                 self.patch = "\n".join("+" + s for s in source.splitlines())
 
@@ -110,6 +128,37 @@ class Blob:
     oid: str
     size: int
     regular: bool
+
+
+def tracked_changes(data):
+    """Pair NUL-delimited Git paths with patches, preserving renames and type changes."""
+    if not data:
+        return
+    raw, patches = data.split(b"\0\0", 1)
+    fields = iter(raw.split(b"\0"))
+    parts = iter(re.split(rb"(?m)^diff --git ", patches)[1:])
+    for header in fields:
+        code = header.split()[-1]
+        status = chr(code[0])
+        old = os.fsdecode(next(fields))
+        path = os.fsdecode(next(fields)) if status == "R" else old
+        if status not in ("A", "D", "M", "R", "T"):
+            raise ValueError("Resolve unmerged files before assessing risk.")
+        patch = decode(next(parts))
+        if status == "T":  # Git emits a deletion and an addition for a type change.
+            patch += "diff --git " + decode(next(parts))
+        yield Change(path, old, status, patch)
+    if next(parts, None) is not None:
+        raise ValueError("Unexpected patch structure. Cannot reliably pair paths with edits.")
+
+
+def readable(path, change, side):
+    if GENERATED.search(path) or SENSITIVE.search(path):
+        return False
+    if not change or not change.excluded:
+        return True
+    return side == "head" and change.status != "A" and change.excluded in (
+        "symlink or submodule", "binary", "oversized", "generated source header")
 
 
 class Repo:
@@ -168,38 +217,29 @@ class Repo:
 
     def diff(self):
         args = [self.base] if self.local else [self.base, self.head]
-        data = self.git("diff", "--raw", "-z", "-M", "--no-abbrev", "--patch", "--unified=3",
+        data = self.git("-c", f"core.bigFileThreshold={MAX_BYTES}", "diff",
+                        "--raw", "-z", "-M", "--no-abbrev", "--patch", "--unified=3",
                         "--no-color", "--no-ext-diff", "--no-textconv", "--submodule=short", "--ignore-submodules=dirty",
                         *args, "--")
         changes = {}
-        if data:
-            raw, patches = data.split(b"\0\0", 1)
-            fields = iter(raw.split(b"\0"))
-            parts = iter(re.split(rb"(?m)^diff --git ", patches)[1:])
-            for header in fields:
-                code = header.split()[-1]
-                status = chr(code[0])
-                old = os.fsdecode(next(fields))
-                path = os.fsdecode(next(fields)) if status == "R" else old
-                if status not in ("A", "D", "M", "R", "T"):
-                    raise ValueError("Resolve unmerged files before assessing risk.")
-                patch = decode(next(parts))
-                if status == "T":  # Git emits a deletion and an addition for a type change.
-                    patch += "diff --git " + decode(next(parts))
-                changes[path] = Change(path, old, status, patch)
-                if self.local and status in ("R", "D"):
-                    self.new.pop(old, None)
-                if self.local and status != "D":
-                    self.new[path] = self.local_blob(path)
-            if next(parts, None) is not None:
-                raise ValueError("Unexpected patch structure. Cannot reliably pair paths with edits.")
+        for change in tracked_changes(data):
+            path, old = change.path, change.old_path
+            changes[path] = change
+            if self.local and change.status in ("R", "D"):
+                self.new.pop(old, None)
+            if self.local and change.status != "D":
+                self.new[path] = self.local_blob(path)
+            if change.excluded == "binary" and any(
+                    b and b.size > MAX_BYTES for b in (self.tree.get(old), self.new.get(path))):
+                change.excluded = "oversized"
         if self.local:
             for raw in self.git("ls-files", "--others", "--exclude-standard", "-z").split(b"\0"):
                 if not raw:
                     continue
                 path = os.fsdecode(raw)
                 self.new[path] = self.local_blob(path)
-                changes[path] = Change(path, path, "A", "")
+                status = "M" if path in changes and changes[path].status == "D" else "A"
+                changes[path] = Change(path, path, status, "")
         return changes
 
     def read_source(self, proc, path, blob):
@@ -219,6 +259,8 @@ class Repo:
             data = (self.path / path).read_bytes()
         if b"\0" in data[:8192]:
             return None, "binary"
+        if CREDENTIAL.search(data):
+            return None, "possible embedded credential"
         source = decode(data)
         if GENERATED_HEADER.search(source[:1024]):
             return None, "generated source header"
@@ -237,15 +279,14 @@ class Repo:
                 tree = self.tree if side == "base" else self.new
                 for path in paths:
                     change = (old if side == "base" else self.changes).get(path)
-                    if path not in tree or (change and change.excluded):
-                        continue
-                    if GENERATED.search(path) or SENSITIVE.search(path):
+                    if path not in tree or not readable(path, change, side):
                         continue
                     source, reason = self.read_source(proc, path, tree[path])
                     if change:
-                        change.excluded = reason
                         if source is not None:
                             change.attach(side, source)
+                        else:
+                            change.excluded = reason
                     if source is not None:
                         yield side, path, source, change
             proc.stdin.close()
@@ -259,14 +300,9 @@ class Repo:
             log = self.git("log", "--no-merges", "--no-renames", "--format=%x00%ct%x00a%ae",
                            "--name-only", "-z", f"--since=@{since}", self.base, "--",
                            *(sorted(touched) if sum(len(p) for p in touched) < 60000 else []))
-            for block in log.lstrip(b"\0").split(b"\0\0"):
-                if not block:
-                    continue
-                stamp, author, names = block.split(b"\0", 2)
-                for name in names.removeprefix(b"\n").split(b"\0"):
-                    path = os.fsdecode(name)
-                    if path in history:
-                        history[path].append((int(stamp), author))
+            for path, stamp, author in history_entries(log):
+                if path in history:
+                    history[path].append((stamp, author))
         result = {}
         for path, change in self.changes.items():
             past = history.get(change.old_path, []) if change.status != "A" else []
@@ -274,6 +310,17 @@ class Repo:
             result[path] = dict(commits=len(past), authors=len({a for _, a in past}),
                                 age_days=round(age, 2) if past else None)
         return result
+
+
+def history_entries(log):
+    for block in log.lstrip(b"\0").split(b"\0\0"):
+        fields = block.split(b"\0", 2)
+        if len(fields) < 3:  # An empty commit can occur when scanning without a path filter.
+            continue
+        stamp, author, names = fields
+        for name in names.removeprefix(b"\n").split(b"\0"):
+            if name:
+                yield os.fsdecode(name), int(stamp), author
 
 
 def line_count(source):

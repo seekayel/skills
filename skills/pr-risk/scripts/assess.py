@@ -21,7 +21,7 @@ from changes import Repo
 from measures import measure
 
 
-def main():
+def arguments():
     parser = argparse.ArgumentParser(description="Assess a branch diff, optionally including local edits.")
     parser.add_argument("--repo", default=".", help="Git checkout (defaults to the current directory)")
     parser.add_argument("--base", help="Target ref (defaults to the default branch). Use HEAD for local edits only.")
@@ -39,6 +39,27 @@ def main():
         parser.error("--ci requires explicit --base and --head")
     if not 1 <= args.days <= 3650:
         parser.error("--days must be between 1 and 3650")
+    if args.out and args.out.exists() and any(args.out.iterdir()):
+        parser.error("--out must be new or empty")
+    return args
+
+
+def github_outputs(metrics, decision, details):
+    grade = decision["grade"]
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        print(f"::notice title=PR risk::{grade.upper()} risk. See the job summary for evidence and checks.")
+        if details.get("failed"):
+            print("::warning title=PR risk::Some model calls failed. See reviewer status before using this grade.")
+    if os.environ.get("GITHUB_OUTPUT"):
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+            print(f"risk={grade}", file=fh)
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as fh:
+            fh.write(report.render(metrics, decision, details, summary=True))
+
+
+def main():
+    args = arguments()
     repo = Repo(args.repo, args.base, args.head)
     metrics, weights, context = measure(repo, args.days)
     if args.panel:
@@ -46,8 +67,6 @@ def main():
         return
     out = args.out or Path(tempfile.mkdtemp(prefix="pr-risk-"))
     out.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if any(out.iterdir()):
-        parser.error("--out must be new or empty")
     details = {"orchestrator": "static"}
     opinion = None
     if args.ci or args.brief or args.review:
@@ -67,14 +86,7 @@ def main():
     if args.review and not repo.local:
         (out / "comment.md").write_text(publish.comment(payload), encoding="utf-8")
     if args.ci:
-        if os.environ.get("GITHUB_ACTIONS") == "true":
-            print(f"::notice title=PR risk::{grade.upper()} risk. See the job summary for evidence and checks.")
-        if os.environ.get("GITHUB_OUTPUT"):
-            with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
-                print(f"risk={grade}", file=fh)
-        if os.environ.get("GITHUB_STEP_SUMMARY"):
-            with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as fh:
-                fh.write(report.render(metrics, decision, details, summary=True))
+        github_outputs(metrics, decision, details)
     print(f"PR risk · {grade.upper()} · {details['orchestrator']}")
     print(out.resolve() / "report.md")
 

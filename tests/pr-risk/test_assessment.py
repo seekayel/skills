@@ -12,10 +12,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "skills/pr-risk/scripts"))
 
 import measures
+import report
 import risk
 import scoring
 import treemap
-from changes import Change
+from changes import Change, history_entries
 
 SCRIPTS = Path(measures.__file__).resolve().parent
 
@@ -112,16 +113,20 @@ class Assessment(unittest.TestCase):
         (temp / "reviews/neon.json").write_text(json.dumps(opinion))
         command = [sys.executable, "-IB", str(SCRIPTS / "assess.py"), *scope, "--panel", str(temp)]
         subprocess.run(command, cwd=self.repo, env=self.env, capture_output=True, check=True)
-        self.assertIn('"prior":{"probability"', (temp / "challenges/neon.txt").read_text())
+        check = json.loads((temp / "challenges/neon.txt").read_text().split("\n\n", 1)[1])
+        self.assertEqual(list(check["prior"]), ["probability"])
+        (temp / "challenges/astra.json").write_text("malformed")
         dims["probability"]["score"] = 5
         (temp / "challenges/neon.json").write_text(json.dumps({"dimensions": {"probability": dims["probability"]}}))
         subprocess.run(command, cwd=self.repo, env=self.env, capture_output=True, check=True)
-        self.assertIn('"unresolved":[]', (temp / "orchestrator-prompt.txt").read_text())
+        packet = json.loads((temp / "orchestrator-prompt.txt").read_text().split("\n\n", 1)[1])
+        self.assertEqual(packet["unresolved"], [])
         (temp / "decision.json").write_text(json.dumps(dict(opinion, overall=8, mitigations=["Verify rejection."])))
         final, temp = self.run_cli(*scope, "--review", str(temp))
         self.assertEqual(final["assessment"]["grade"], "high")
         self.assertEqual(final["review"]["reviewers"]["neon"]["status"], "reviewed")
         self.assertEqual(final["review"]["orchestrator"], "Example host")
+        self.assertEqual(final["review"]["challenges"]["astra"]["status"], "invalid reply, original retained")
         comment = (temp / "comment.md").read_text()
         self.assertIn(head, comment)
         self.assertNotIn("](treemap.svg)", comment)
@@ -210,6 +215,37 @@ class Assessment(unittest.TestCase):
         self.assertEqual(m["files"][0]["functions"][0]["delta"], 1)
         self.assertEqual(m["files"][0]["relative_size"], 3)
 
+    def test_untracked_replacement_keeps_both_sides_and_history(self):
+        self.write("app.py", "def old(): return 1\n")
+        self.commit()
+        self.git("rm", "--cached", "app.py")
+        self.write("app.py", "def new(): return 2\n")
+        got, temp = self.run_cli("--base", "HEAD", "--brief", "--days", "3650")
+        row = got["metrics"]["files"][0]
+        self.assertEqual((row["status"], row["added"], row["deleted"], row["modified"]), ("M", 1, 1, 1))
+        self.assertEqual(row["churn"]["commits"], 1)
+        self.assertEqual({fn["name"] for fn in row["functions"]}, {"old", "new"})
+        prompt = (temp / "review-prompt.txt").read_text()
+        self.assertIn("-def old()", prompt)
+        self.assertIn("+def new()", prompt)
+
+    def test_inline_credentials_are_omitted_from_patches_and_test_context(self):
+        token = "ghp_" + "a" * 36
+        self.write("tests/test_app.py", f"sample = '{token}'\n")
+        self.write("config.py", "token = '" + "AKIA" + "Z" * 16 + "'\n")
+        self.commit()
+        self.write("config.py", "token = None\n")
+        self.write("app.py", "pass\n")
+        self.write("settings.py", f"api_key = '{'example' * 4}'\n")
+        self.commit(2)
+        got, temp = self.run_cli("--base", "HEAD~", "--head", "HEAD", "--brief")
+        files = {r["path"]: r["excluded"] for r in got["metrics"]["files"]}
+        self.assertEqual(files["config.py"], "possible embedded credential")
+        self.assertEqual(files["settings.py"], "possible embedded credential")
+        prompt = (temp / "review-prompt.txt").read_text()
+        for secret in (token, "AKIA" + "Z" * 16, "example" * 4):
+            self.assertNotIn(secret, prompt)
+
     def test_no_changes_docs_and_deletions(self):
         self.write("README.md", "Old\n")
         self.write("lib/a.py", "def retired():\n    return 1\n")
@@ -239,6 +275,8 @@ class Assessment(unittest.TestCase):
         got, folder = self.run_cli("--base", "HEAD~", "--head", "HEAD", "--brief")
         self.assertEqual(got["assessment"]["grade"], "high")
         self.assertEqual(got["metrics"]["diffusion"]["lines"], 3)
+        self.assertEqual(next(f for f in got["metrics"]["files"] if f["path"] == "ordinary.txt")["excluded"],
+                         "oversized")
         prompt = (folder / "review-prompt.txt").read_text()
         self.assertNotIn("not-for-the-model", prompt)
         self.assertNotIn("snapshot-omitted", prompt)
@@ -259,6 +297,25 @@ class Assessment(unittest.TestCase):
         self.assertEqual(record["churn"]["age_days"], 10.0)
         self.assertEqual(record["functions"], [])
 
+    def test_readable_source_replacing_excluded_content(self):
+        self.write("binary.py", b"\x00private-base")
+        self.write("auto.py", "# Code generated by a compiler. DO NOT EDIT.\nprivate_base = 10\n")
+        (self.repo / "link.py").symlink_to("auto.py")
+        self.commit()
+        (self.repo / "link.py").unlink()
+        for name in ("auto.py", "binary.py", "link.py"):
+            self.write(name, "def new_function(): return 1\n")
+        self.commit(2)
+        got, temp = self.run_cli("--base", "HEAD~", "--head", "HEAD", "--brief")
+        for row in got["metrics"]["files"]:
+            self.assertTrue(row["unmeasured_base"])
+            self.assertFalse(row["excluded"])
+            self.assertEqual(row["added"], 1)
+            self.assertEqual(row["functions"][0]["name"], "new_function")
+        prompt = (temp / "review-prompt.txt").read_text()
+        self.assertNotIn("private_base", prompt)
+        self.assertIn("new_function", prompt)
+
     def test_install_workflow_no_overwrite(self):
         sha = "a" * 40
         path = self.repo / ".github/workflows/pr-risk.yml"
@@ -266,6 +323,8 @@ class Assessment(unittest.TestCase):
         subprocess.run(command, cwd=self.repo, env=self.env, capture_output=True, check=True)
         self.assertIn("seekayel/skills/skills/pr-risk@" + sha, path.read_text())
         self.assertIn("pull-requests: write", path.read_text())
+        self.assertIn("secrets.PR_RISK_OPENAI_API_KEY", path.read_text())
+        self.assertNotIn("secrets.OPENAI_API_KEY", path.read_text())
         self.assertIn("persist-credentials: false", path.read_text())
         self.assertNotIn("pull_request_target", path.read_text())
         path.write_text("keep this")
@@ -275,6 +334,28 @@ class Assessment(unittest.TestCase):
 
 
 class Policy(unittest.TestCase):
+    def test_empty_commits_in_unfiltered_history(self):
+        log = b"\x001\0auser\0\napp.py\0\x002\0auser\0\x003\0auser\0\napp.py\0"
+        self.assertEqual(list(history_entries(log)), [("app.py", 1, b"auser"), ("app.py", 3, b"auser")])
+
+    def test_guides_cannot_shadow_importable_modules(self):
+        sources = {"scripts/local.py": set(), "scripts/measures.py": set(),
+                   "references/local.md": None, "references/measures.md": None,
+                   "scripts/assess.py": measures.imports("scripts/assess.py", "import local\nfrom measures import measure")}
+        inbound, outbound = measures.graph(sources)
+        self.assertEqual(inbound["scripts/local.py"], {"scripts/assess.py"})
+        self.assertEqual(outbound["scripts/assess.py"], {"scripts/local.py", "scripts/measures.py"})
+
+    def test_reviewed_terms_exclude_unexplained_fragments(self):
+        metrics = dict(terms=[dict(term="equal", symbol="assertEqual", prior_files=1, similar=None,
+                                   file="tests.py", line=1)])
+        decision = dict(terms=[dict(term="review", previous="A code check.", definition="A scored risk review.")])
+        self.assertIn("assertEqual", " ".join(report.terminology(metrics, decision)))
+        final = " ".join(report.terminology(metrics, dict(decision, dimensions={})))
+        self.assertNotIn("assertEqual", final)
+        self.assertIn("A scored risk review.", final)
+        self.assertIn("A code check.", final)
+
     def test_complexity_thresholds(self):
         for n, band in [(10, "normal"), (11, "watch"), (15, "watch"), (16, "elevated"),
                         (20, "elevated"), (21, "very high")]:
@@ -316,6 +397,7 @@ class Policy(unittest.TestCase):
         self.assertFalse(list(risk.hazard_matches(c)))
 
     def test_skip_inflections(self):
+        self.assertIsNone(measures.near_match("measures", ["measured"]))
         self.assertIsNone(measures.near_match("branch", ["branches"]))
         self.assertIsNone(measures.near_match("comment", ["comments"]))
         self.assertEqual(measures.near_match("verificaton", ["verification"]), "verification")

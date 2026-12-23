@@ -38,6 +38,8 @@ def read_panel(folder, changes, session):
                 raise ValueError(f"Invalid review in {path}. {error}") from error
             status[name] = dict(model=model, status="reviewed")
         elif name != "host":
+            if not session.get("skipped", {}).get(name):
+                raise ValueError(f"Missing {name} review. Add reviews/{name}.json or record why in session.json skipped.")
             status[name] = dict(model=model, status=scoring.field(session["skipped"], name, 150))
     if not reviews:
         raise ValueError("Provide an independent review, or reviews/host.json if no delegates are available")
@@ -56,8 +58,12 @@ def collect(folder, repo, days, packet, final):
     for name, prior in requests.items():
         path = folder / "challenges" / f"{name}.json"
         if path.exists():
-            revision = scoring.ratings(scoring.parse(path.read_text(encoding="utf-8")), prior)
-            scoring.record_challenge(details, name, prior, revision, "reviewed")
+            try:
+                revision = scoring.ratings(scoring.parse(path.read_text(encoding="utf-8")), prior)
+            except (ValueError, TypeError, AttributeError, RecursionError):
+                scoring.record_challenge(details, name, prior, None, "invalid reply, original retained")
+            else:
+                scoring.record_challenge(details, name, prior, revision, "reviewed")
         else:
             scoring.record_challenge(details, name, prior, None, "no reply, original retained")
             if not final:

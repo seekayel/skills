@@ -45,6 +45,7 @@ runs:
         set -euo pipefail
         root="$(mktemp -d "$RUNNER_TEMP/pr-risk.XXXXXXXX")"
         echo "root=$root" >> "$GITHUB_OUTPUT"
+        echo "suffix=${root##*.}" >> "$GITHUB_OUTPUT"
         XDG_CACHE_HOME="$root" "$GITHUB_ACTION_PATH/scripts/pr-risk" --help >/dev/null
       id: prepare
     - name: Assess the pull request
@@ -75,7 +76,7 @@ runs:
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       id: bundle
       with:
-        name: pr-risk-${{ github.run_id }}-${{ github.run_attempt }}
+        name: pr-risk-${{ github.run_id }}-${{ github.run_attempt }}-${{ steps.prepare.outputs.suffix }}
         path: ${{ steps.prepare.outputs.root }}/results/
         if-no-files-found: error
         retention-days: 14

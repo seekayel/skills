@@ -37,7 +37,7 @@ def patch_samples(repo):
         partial = len(text) < len(c.patch) or len(c.runs) > 30
         truncated |= partial
         remaining -= len(text)
-        sample = dict(file=c.path, diff=text, edits=c.runs[:30], partial=partial)
+        sample = dict(file=c.path, diff=text.split("\n"), edits=c.runs[:30], partial=partial)
         if c.before and c.after and c.runs and surroundings > 0:
             start = max(0, c.runs[0][2] - 16)
             lines = c.after.split("\n")
@@ -59,7 +59,7 @@ def evidence(repo, metrics, context):
             for path in dep["dependents"] + dep["dependencies"]:
                 if path in repo.new and path not in repo.changes and path not in context:
                     related[path] = None
-        info = {k: row[k] for k in ("path", "status", "excluded", "added", "deleted", "prior_lines",
+        info = {k: row[k] for k in ("path", "status", "excluded", "unmeasured_base", "added", "deleted", "prior_lines",
                                    "relative_size", "complexity", "churn", "before", "after")}
         stats.append(dict(info, functions=fn, touched_functions=len(row["functions"])))
     neighbors = {p: source[:2500] for _, p, source, _ in repo.sources(list(related)[:6])} if related else {}
@@ -76,7 +76,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def request_review(name, model, key, instructions, data):
-    headers = {"Content-Type": "application/json"}
+    headers = {"Content-Type": "application/json", "User-Agent": "pr-risk/1.0"}
     if name in ("opus", "fable"):
         url = "https://api.anthropic.com/v1/messages"
         headers.update({"x-api-key": key, "anthropic-version": "2026-10-21"})
@@ -131,7 +131,7 @@ def available_reviewers(packet, muse_mode):
         elif not secret:
             reason = "Full requires eligible local Muse Code access and has no API route"
         elif not key:
-            reason = f"no {secret}"
+            reason = f"no {secret.lower().replace('_', '-')} input"
         else:
             reason = "pending"
             ready[name] = (model, key)
@@ -142,7 +142,7 @@ def available_reviewers(packet, muse_mode):
 def review_ci(packet, changes, muse_mode="off"):
     status, ready = available_reviewers(packet, muse_mode)
     reviews = {}
-    details = dict(reviewers=status, reviews=reviews, challenges={}, orchestrator="static",
+    details = dict(reviewers=status, reviews=reviews, challenges={}, failed=[], orchestrator="static",
                    patch_truncated=packet["patch_truncated"])
     with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
         futures = {n: pool.submit(attempt, n, config, scoring.INSTRUCTIONS, packet,
@@ -151,6 +151,8 @@ def review_ci(packet, changes, muse_mode="off"):
             result, status[name]["status"] = future.result()
             if result:
                 reviews[name] = result
+            else:
+                details["failed"].append(name + " review")
         if not reviews:
             return None, details
         disputed = scoring.challenges(reviews)
@@ -158,7 +160,10 @@ def review_ci(packet, changes, muse_mode="off"):
                                   lambda text, keys=prior: scoring.ratings(scoring.parse(text), keys))
                    for n, prior in disputed.items()}
         for name, future in futures.items():
-            scoring.record_challenge(details, name, disputed[name], *future.result())
+            revision, state = future.result()
+            scoring.record_challenge(details, name, disputed[name], revision, state)
+            if not revision:
+                details["failed"].append(name + " recheck")
 
     data = scoring.adjudication(packet, details)
     for name in ORCHESTRATORS:
@@ -170,6 +175,7 @@ def review_ci(packet, changes, muse_mode="off"):
             details["orchestrator"] = name
             return result, details
         status[name]["synthesis"] = state
+        details["failed"].append(name + " synthesis")
     details["orchestrator"] = "provisional"
     return combine(reviews), details
 
@@ -186,6 +192,7 @@ def combine(reviews):
     # Do not attribute the fallback or an overall numerical judgment to any model.
     dimensions = {key: max((r["dimensions"][key] for r in reviews.values()), key=lambda d: d["score"])
                   for key in scoring.QUESTIONS}
+    ranked = sorted(findings.values(), key=lambda r: -LEVELS.index(residual(r)))
     return dict(summary="No preferred orchestrator could reconcile the reviews. "
                 "The table shows the highest reported score per dimension. The overall grade is provisional.",
-                dimensions=dimensions, risks=list(findings.values())[:6], terms=list(terms.values())[:10])
+                dimensions=dimensions, risks=ranked[:6], terms=list(terms.values())[:10])

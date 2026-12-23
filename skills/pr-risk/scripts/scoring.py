@@ -54,7 +54,8 @@ Use the latest ratings after challenges. A failed challenge leaves the original 
 
 
 def prompt(instructions, data):
-    return instructions + "\n\n" + json.dumps(data, ensure_ascii=True, separators=(",", ":")) + "\n"
+    # File-based agents can page the diff without parsing a single enormous line.
+    return instructions + "\n\n" + json.dumps(data, indent=2) + "\n"
 
 
 def parse(text):
@@ -64,7 +65,8 @@ def parse(text):
     return body
 
 
-def field(row, key, limit=500):
+def field(row, key, limit=750):
+    # Ask for 500 characters. Allow modest counting errors while bounding stored text.
     value = row.get(key) if isinstance(row, dict) else None
     if not isinstance(value, str) or not value.strip() or len(value) > limit:
         raise ValueError(f"Expected a nonempty {key} of at most {limit} characters")
@@ -90,23 +92,26 @@ def cited_line(change, line):
                for start, n in ((a, b), (c, d)))
 
 
+def finding(item, changes):
+    path, line = item["file"], item["line"]
+    if path not in changes or type(line) is not int or line < 1 or not cited_line(changes[path], line):
+        raise ValueError("A review must cite a changed path and line")
+    row = {key: field(item, key) for key in ("kind", "trigger", "impact", "gap", "check")}
+    for key, labels in (("probability", PROBABILITY), ("severity", LEVELS), ("discoverability", DISCOVERY)):
+        if item[key] not in labels:
+            raise ValueError(f"Unknown {key}")
+        row[key] = item[key]
+    return dict(file=path, line=line, **row)
+
+
 def validated(text, changes, decision=False):
     body = parse(text)
-    result = dict(summary=field(body, "summary", 900), dimensions=ratings(body, QUESTIONS), risks=[], terms=[])
     if not isinstance(body.get("risks"), list) or not isinstance(body.get("terms"), list):
         raise ValueError("Expected risks and terms arrays")
     if len(body["risks"]) > 6 or len(body["terms"]) > 10:
         raise ValueError("Expected at most six risks and ten terms")
-    for item in body["risks"]:
-        path, line = item["file"], item["line"]
-        if path not in changes or type(line) is not int or line < 1 or not cited_line(changes[path], line):
-            raise ValueError("A review must cite a changed path and line")
-        row = {key: field(item, key) for key in ("kind", "trigger", "impact", "gap", "check")}
-        for key, labels in (("probability", PROBABILITY), ("severity", LEVELS), ("discoverability", DISCOVERY)):
-            if item[key] not in labels:
-                raise ValueError(f"Unknown {key}")
-            row[key] = item[key]
-        result["risks"].append(dict(file=path, line=line, **row))
+    result = dict(summary=field(body, "summary", 1100), dimensions=ratings(body, QUESTIONS),
+                  risks=[finding(item, changes) for item in body["risks"]], terms=[])
     for item in body["terms"]:
         previous = field(item, "previous") if item.get("previous") else ""
         result["terms"].append(dict(term=field(item, "term", 80), definition=field(item, "definition"),

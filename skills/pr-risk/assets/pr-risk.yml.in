@@ -22,10 +22,10 @@ jobs:
         id: risk
         uses: seekayel/skills/skills/pr-risk@PR_RISK_SHA
         with:
-          openai-api-key: ${{ secrets.OPENAI_API_KEY }}
-          gemini-api-key: ${{ secrets.GEMINI_API_KEY }}
-          anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
-          xai-api-key: ${{ secrets.XAI_API_KEY }}
+          openai-api-key: ${{ secrets.PR_RISK_OPENAI_API_KEY }}
+          gemini-api-key: ${{ secrets.PR_RISK_GEMINI_API_KEY }}
+          anthropic-api-key: ${{ secrets.PR_RISK_ANTHROPIC_API_KEY }}
+          xai-api-key: ${{ secrets.PR_RISK_XAI_API_KEY }}
           # Optional. The Wonder API model is distinct from Muse Wonder Full.
           muse: ${{ vars.PR_RISK_MUSE || 'off' }}
-          meta-api-key: ${{ secrets.META_API_KEY }}
+          meta-api-key: ${{ secrets.PR_RISK_META_API_KEY }}

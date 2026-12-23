@@ -5,9 +5,21 @@ here="$(cd "$(dirname "$0")" && pwd -P)"
 stamp="$(python3 -I -c 'import hashlib, sys; print(sys.implementation.cache_tag, hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest()[:12], sep="-")' "$here/requirements.txt")"
 venv="${XDG_CACHE_HOME:-$HOME/.cache}/pr-risk/$stamp"
 if [[ ! -f "$venv/ready" || ! -x "$venv/bin/python" ]]; then
-  python3 -Im venv "$venv"
-  "$venv/bin/python" -Im pip --isolated install --disable-pip-version-check --quiet \
-    --require-hashes --only-binary=:all: -r "$here/requirements.txt"
-  touch "$venv/ready"
+  # Serialize cold starts. A killed process releases its lock without leaving a stale marker.
+  python3 -I - "$venv" "$here/requirements.txt" <<'PY'
+import fcntl, pathlib, subprocess, sys
+
+folder, requirements = pathlib.Path(sys.argv[1]), sys.argv[2]
+folder.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+with open(str(folder) + ".lock", "a") as lock:
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    ready, python = folder / "ready", folder / "bin/python"
+    if not ready.is_file() or not python.is_file():
+        ready.unlink(missing_ok=True)
+        subprocess.run([sys.executable, "-Im", "venv", folder], check=True)
+        subprocess.run([python, "-Im", "pip", "--isolated", "install", "--disable-pip-version-check",
+                        "--quiet", "--require-hashes", "--only-binary=:all:", "-r", requirements], check=True)
+        ready.touch()
+PY
 fi
 exec "$venv/bin/python" -IB "$here/assess.py" "$@"

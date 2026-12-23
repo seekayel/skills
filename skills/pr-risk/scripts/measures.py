@@ -116,7 +116,8 @@ def resolve_import(index, path, dep):
 
 def graph(requests):
     inbound, outbound = defaultdict(set), {}
-    index = module_index(requests)
+    # A guide such as references/local.md must not shadow scripts/local.py.
+    index = module_index(path for path, deps in requests.items() if deps is not None)
     for path, deps in requests.items():
         if deps is None:
             continue
@@ -162,6 +163,8 @@ def near_match(term, words):
     # Ignore simple inflections, for example "branch"/"branches" and "name"/"named".
     def inflected(word):
         shorter, longer = sorted((term, word), key=len)
+        if shorter.endswith("es") and longer == shorter[:-1] + "d":
+            return True
         return longer in {shorter + suffix for suffix in ("s", "es", "d", "ed", "ing", "ly")} or (
             shorter.endswith("e") and longer == shorter[:-1] + "ing")
 
@@ -286,7 +289,7 @@ def related_tests(repo, after, context):
 def file_metrics(c, before, after, history):
     rows, coverage = complexity(c)
     prior = line_count(c.before)
-    return dict(path=c.path, old_path=c.old_path, status=c.status, excluded=c.excluded,
+    return dict(path=c.path, old_path=c.old_path, status=c.status, excluded=c.excluded, unmeasured_base=c.unmeasured_base,
                 added=c.added, deleted=c.deleted, modified=c.paired, prior_lines=prior,
                 relative_size=round((c.added + c.deleted) / prior, 3) if prior else None,
                 functions=rows, complexity=coverage, churn=history[c.path],

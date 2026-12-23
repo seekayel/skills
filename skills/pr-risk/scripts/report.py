@@ -9,6 +9,7 @@ from risk import LEVELS
 def plain(value):
     # Untrusted paths and model output must not create Markdown, images or job-summary links.
     text = re.sub(r"[\x00-\x1f\x7f-\x9f\ud800-\udfff\u202a-\u202e\u2066-\u2069]", " ", str(value))
+    text = re.sub(r"(?i)\b(?:(?:https?|ftp)://|www\.)\S+", "(link omitted)", text)
     return re.sub(r"([\\`*{}\[\]<>#|!~@])", lambda m: f"&#{ord(m[0])};", html.escape(text, quote=False))
 
 
@@ -33,6 +34,9 @@ def terminology(metrics, decision):
         explained.add(name.lower())
         context = f'**Before** — {plain(term["previous"])} **Now** — ' if term["previous"] else "Proposed meaning — "
         lines.append(f'- {code(name)} · {context}{plain(term["definition"])}')
+    if "dimensions" in decision:
+        # Leave raw tokens such as words from test assertions in the evidence JSON.
+        return lines or ["- No meaningful additions or changes in definition identified."]
     for item in metrics["terms"]:
         name, similar = item["term"], item["similar"]
         if name in explained or item["symbol"].lower() in explained:
@@ -102,6 +106,8 @@ def render(metrics, decision, review, summary=False, expanded=True):
     lines = [f'# PR risk · {decision["grade"].upper()}', "",
              f'{code(scope)} · {len(files)} changed files · {mode}', "",
              plain(decision["summary"]), "", *scorecard(decision, review)]
+    if review.get("failed"):
+        lines += ["> Model calls failed — " + ", ".join(map(plain, review["failed"])) + ". See reviewer status.", ""]
     if decision["mitigations"]:
         lines += ["## Top mitigations", ""]
         lines += [f"{i}. {plain(step)}" for i, step in enumerate(decision["mitigations"], 1)]
@@ -110,6 +116,9 @@ def render(metrics, decision, review, summary=False, expanded=True):
         lines += [f'**Review signals** · {" · ".join(decision["signals"])}.', ""]
     if review.get("patch_truncated") and origin != "static":
         lines += ["> The review packet contained a partial patch. Check the omitted changes.", ""]
+    renewed = [f["path"] for f in files if f.get("unmeasured_base")]
+    if renewed:
+        lines += [f"> Counted {references(renewed)} as new source because the previous content was excluded.", ""]
     excluded = [f for f in files if f["excluded"]]
     if excluded:
         notes = ", ".join(f'{code(f["path"])} ({f["excluded"]})' for f in excluded[:6])

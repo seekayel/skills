@@ -100,6 +100,7 @@ class Reviewers(unittest.TestCase):
             opinion, info = review.review_ci(PACKET, self.changes)
         self.assertEqual(sequence, ["astra", "neon", "opus"])
         self.assertEqual(info["orchestrator"], "opus")
+        self.assertEqual(info["failed"], ["astra synthesis", "neon synthesis"])
         self.assertEqual(opinion, json.loads(FINAL))
         self.assertNotIn("credentials", json.dumps(info))
 
@@ -134,6 +135,7 @@ class Reviewers(unittest.TestCase):
         self.assertIsNone(opinion)
         self.assertEqual(details["reviewers"]["astra"]["status"], "HTTP 403")
         self.assertEqual(details["reviewers"]["neon"]["status"], "invalid response")
+        self.assertIn("neon review", details["failed"])
         self.assertNotIn("private", json.dumps(details))
 
     def test_one_reviewer_still_gets_separate_adjudication(self):
@@ -155,10 +157,18 @@ class Reviewers(unittest.TestCase):
     def test_untrusted_outputs(self):
         self.assertNotIn("<img", report.plain("\n<img onerror='bad'>"))
         self.assertNotIn("![", report.plain("![image](https://invalid)"))
+        self.assertNotIn("bad.example", report.plain("Visit https://bad.example or www.bad.example"))
         self.assertNotIn("\n", report.code("\n## spoofed"))
         for line in (0, False, 2):
             with self.assertRaises(ValueError):
                 scoring.validated(json.dumps(dict(vote(), risks=[{"file": "a.py", "line": line}])), self.changes)
+
+    def test_provisional_does_not_bury_a_late_high_risk(self):
+        base = dict(file="a.py", line=1, discoverability="hard", probability="possible")
+        first = dict(vote(), risks=[dict(base, kind=f"minor {i}", severity="low") for i in range(6)])
+        last = dict(vote(), risks=[dict(base, kind="Data loss", severity="high")])
+        for reviews in ({"a": first, "b": last}, {"b": last, "a": first}):
+            self.assertEqual(review.combine(reviews)["risks"][0]["kind"], "Data loss")
 
     def test_blind_challenges_only_for_extremes_and_only_on_contested_dimensions(self):
         calls = []
