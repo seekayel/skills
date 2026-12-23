@@ -21,18 +21,18 @@ Use the latest flagship model from each provider at high reasoning effort. Run t
 
 | Seat | Model | Sits when |
 | --- | --- | --- |
-| Opus | Claude Opus | Always |
+| Opus | Claude Opus 5.6 | Always |
 | Codex | GPT-6.3 Astra, through Codex | Always |
 | Fable | Claude Fable 5.2 | Available |
 | Muse | Muse Code | Installed and authenticated |
 | Grok | Grok | Installed and authenticated |
-| Neon | Google Gemini Neon | Available through Gemini, Antigravity, Grok Build, or Cursor |
+| Neon | Gemini 4 Neon | Available through Gemini, Antigravity, Grok Build, or Cursor |
 
 Opus and Codex are required. If either can't run, stop and report it. Don't substitute another model.
 
 Skip the optional seats without asking when they aren't available. Name each skipped seat and why in the report.
 
-In T3 Code, call `orchestrator_capabilities`. A seat is available when its provider has `canRunChildTask: true`, a non-empty `models` list, and no constraint saying it's disabled, not installed, or not authenticated. Take model IDs from that list. Don't hardcode them. Fable sits on the Claude provider. Use the Fable 5.2 model it lists. Neon may show up under Gemini, Antigravity, or the Cursor provider (shown as Grok Build). Use whichever available provider lists a Neon model, and set its thinking option (for example `thought_level`) to `high`.
+In T3 Code, call `orchestrator_capabilities`. A seat is available when its provider has `canRunChildTask: true`, a non-empty `models` list, and no constraint saying it's disabled, not installed, or not authenticated. Take model IDs from that list. Don't hardcode them. Fable sits on the Claude provider. Use the Fable 5.2 model it lists. Neon may show up under Gemini, Antigravity, or the Cursor provider (shown as Grok Build). Use whichever available provider lists Gemini 4 Neon, and set its thinking option (for example `thought_level`) to `high`.
 
 Outside T3 Code, use the harness's subagent tools or the provider's CLI. If you can't confirm a seat is logged in, it's unavailable. Never start an interactive login.
 
@@ -115,8 +115,8 @@ Rounds: 2
 
 | Seat | Model | Round 1 | Round 2 |
 | --- | --- | --- | --- |
-| Opus | Claude Opus 5.5 | 7/10 | 9/10 |
-| Codex | GPT-6.3-Astra | 8/10 | 10/10 |
+| Opus | Claude Opus 5.6 | 7/10 | 9/10 |
+| Codex | GPT-6.3 Astra | 8/10 | 10/10 |
 | Fable | Claude Fable 5.2 | 8/10 | 9/10 |
 | Neon | Gemini 4 Neon | 7/10 | 9/10 |
 
