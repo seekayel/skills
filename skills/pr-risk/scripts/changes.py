@@ -24,7 +24,7 @@ CREDENTIAL = re.compile(
     rb"-----BEGIN (?:[A-Z0-9]+ )?PRIVATE KEY-----|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b"
     rb"|\b(?:gh[pousr]_|github_pat_|sk-|xai-|AIza|[sr]k_live_|xox[baprs]-)[A-Za-z0-9_-]{20,}"
     rb"|\b[a-zA-Z][a-zA-Z0-9+.-]{1,20}://[^\s/:@]+:[^\s/@]+@"
-    rb"|(?im:^[ \t]*(?:password|api[_-]?key|access[_-]?token|client[_-]?secret)[ \t]*[:=][ \t]*[\w+./=-]{20,}[ \t]*$)"
+    rb"|(?im:^[ \t]*(?:password|api[_-]?key|access[_-]?token|client[_-]?secret)[ \t]*[:=][ \t]*[\w+./=-]{20,}[ \t]*(?:#[^\r\n]*)?\r?$)"
     rb"""|(?i:\b(?:password|api[_-]?key|access[_-]?token|client[_-]?secret)\b["']?\s*[:=]\s*["'][^\s"']{16,}["'])""")
 TEST = re.compile(r"(^|/)(__tests__|tests?|specs?|e2e)(/|$)|(^|/)test_|[._-](test|spec)s?\.|Test(s)?\.")
 CI = re.compile(r"^([.]github/workflows/|[.]circleci/|[.]gitlab-ci|Jenkinsfile|azure-pipelines)")

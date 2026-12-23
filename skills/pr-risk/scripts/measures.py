@@ -79,7 +79,9 @@ def imports(path, source):
                 base = ("./" + "../" * (node.level - 1)) if node.level else ""
                 module = (node.module or "").replace(".", "/")
                 for name in node.names:
-                    result.add(base + (module + "/" if module else "") + name.name)
+                    target = base + (module + "/" if module else "") + name.name
+                    # Keep the importable module if the member cannot be resolved locally.
+                    result.add((target, base + module if module else target))
         return result
     if ext in JS:
         return set(JS_IMPORT.findall(re.sub(r"(?s)/\*.*?\*/|//[^\n]*", "", source)))
@@ -141,11 +143,12 @@ def graph(requests):
             continue
         index = indices[language(path)]
         targets = set()
-        for dep in deps:
+        for request in deps:
+            dep, external = request if isinstance(request, tuple) else (request, request)
             dest = resolve_import(index, path, dep)
             if dest and dest != path:
                 inbound[dest].add(path)
-            targets.add(dest or (posixpath.dirname(dep) if path.endswith(".py") and "/" in dep else dep))
+            targets.add(dest or external)
         outbound[path] = targets
     return inbound, outbound
 

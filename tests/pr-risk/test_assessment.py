@@ -140,6 +140,14 @@ class Assessment(unittest.TestCase):
         result = subprocess.run([*command[:-2], "--review", str(brief_dir)], cwd=self.repo, env=self.env, capture_output=True)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(b"Refresh --panel", result.stderr)
+        # A corrected first pass cannot inherit a reply to a different question.
+        (brief_dir / "challenges/neon.json").write_text(json.dumps({"dimensions": {"probability": dims["probability"]}}))
+        dims["probability"]["score"] = 8
+        (brief_dir / "reviews/neon.json").write_text(json.dumps(opinion))
+        subprocess.run(command, cwd=self.repo, env=self.env, capture_output=True, check=True)
+        refreshed = json.loads((brief_dir / "orchestrator-prompt.txt").read_text().split("\n\n", 1)[1])
+        self.assertEqual(refreshed["reviews"]["neon"]["dimensions"]["probability"]["score"], 8)
+        self.assertIn("stale", refreshed["challenges"]["neon"]["status"])
 
     def test_local_session_cannot_mix_revisions(self):
         self.write("a.py", "pass\n")
@@ -244,6 +252,8 @@ class Assessment(unittest.TestCase):
         self.write("settings.py", f"api_key = '{'example' * 4}'\n")
         self.write("infra.tfvars", "sensitive = 'marker-on-disk'\n")
         self.write("app.yml", "password: " + "q" * 30 + "\n")
+        self.write("windows.yml", "password: " + "w" * 30 + "\r\n")
+        self.write("tests/test_app.yml", "password: " + "v" * 30 + " # config\r\n")
         self.write("connect.py", "url = 'postgres://" + "admin:secret@host.invalid/db'\n")
         self.commit(2)
         got, temp = self.run_cli("--base", "HEAD~", "--head", "HEAD", "--brief")
@@ -252,9 +262,12 @@ class Assessment(unittest.TestCase):
         self.assertEqual(files["settings.py"], "possible embedded credential")
         self.assertEqual(files["infra.tfvars"], "sensitive path")
         self.assertEqual(files["app.yml"], "possible embedded credential")
+        self.assertEqual(files["windows.yml"], "possible embedded credential")
+        self.assertEqual(files["tests/test_app.yml"], "possible embedded credential")
         self.assertEqual(files["connect.py"], "possible embedded credential")
         prompt = (temp / "review-prompt.txt").read_text()
-        for secret in (token, "AKIA" + "Z" * 16, "example" * 4, "q" * 30, "marker-on-disk", "admin:secret@host"):
+        for secret in (token, "AKIA" + "Z" * 16, "example" * 4, "q" * 30, "w" * 30, "v" * 30,
+                       "marker-on-disk", "admin:secret@host"):
             self.assertNotIn(secret, prompt)
 
     def test_no_changes_docs_and_deletions(self):
@@ -413,6 +426,11 @@ class Policy(unittest.TestCase):
         sources = {"lib/widget.h": set(), "lib/widget.cpp": {"widget.h"}, "lib/client.cpp": {"widget.h"}}
         inbound, _ = measures.graph(sources)
         self.assertEqual(inbound["lib/widget.h"], {"lib/widget.cpp", "lib/client.cpp"})
+
+    def test_external_python_submodules_are_distinct_but_members_share_a_module(self):
+        source = "import lib.client\nimport lib.server\nfrom util.types import A, B\n"
+        _, outbound = measures.graph({"app.py": measures.imports("app.py", source)})
+        self.assertEqual(outbound["app.py"], {"lib/client", "lib/server", "util/types"})
 
     def test_reviewed_terms_exclude_unexplained_fragments(self):
         metrics = dict(terms=[dict(term="equal", symbol="assertEqual", prior_files=1, similar=None,

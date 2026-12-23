@@ -57,7 +57,9 @@ def collect(folder, repo, days, packet, final):
     requests = scoring.challenges(details["reviews"])
     for name, prior in requests.items():
         path = folder / "challenges" / f"{name}.json"
-        if path.exists():
+        if path.exists() and session.get("asked", {}).get(name) != prior:
+            scoring.record_challenge(details, name, prior, None, "stale reply, current first pass retained")
+        elif path.exists():
             try:
                 revision = scoring.ratings(scoring.parse(path.read_text(encoding="utf-8")), prior)
             except (ValueError, TypeError, AttributeError, RecursionError):
@@ -67,6 +69,7 @@ def collect(folder, repo, days, packet, final):
         else:
             scoring.record_challenge(details, name, prior, None, "no reply, original retained")
             if not final:
+                session.setdefault("asked", {})[name] = prior
                 path.with_suffix(".txt").write_text(scoring.prompt(*scoring.challenge(packet, prior)), encoding="utf-8")
                 print(f"Recheck with {name}: {path.with_suffix('.txt')}")
     data = scoring.adjudication(packet, details)
