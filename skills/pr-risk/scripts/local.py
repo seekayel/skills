@@ -70,10 +70,19 @@ def collect(folder, repo, days, packet, final):
                 path.with_suffix(".txt").write_text(scoring.prompt(*scoring.challenge(packet, prior)), encoding="utf-8")
                 print(f"Recheck with {name}: {path.with_suffix('.txt')}")
     data = scoring.adjudication(packet, details)
+    # A delayed recheck must not silently change the table after the host has ruled.
+    panel = hashlib.sha256(json.dumps(details, sort_keys=True).encode()).hexdigest()
+    path = folder / "orchestrator-prompt.txt"
     if not final:
-        path = folder / "orchestrator-prompt.txt"
+        session["panel"] = panel
+        (folder / "session.json").write_text(json.dumps(session, indent=2) + "\n", encoding="utf-8")
         path.write_text(scoring.prompt(scoring.SYNTHESIS, data), encoding="utf-8")
         print(f"Adjudicate after collecting any rechecks: {path}")
         return
-    decision = scoring.validated((folder / "decision.json").read_text(encoding="utf-8"), repo.changes, decision=True)
+    decision_file = folder / "decision.json"
+    if session.get("panel") != panel:
+        raise ValueError("Reviews changed or are uncollected. Refresh --panel before adjudicating.")
+    if decision_file.stat().st_mtime_ns < path.stat().st_mtime_ns:
+        raise ValueError("Decision predates the current panel. Adjudicate the refreshed prompt.")
+    decision = scoring.validated(decision_file.read_text(encoding="utf-8"), repo.changes, decision=True)
     return decision, details

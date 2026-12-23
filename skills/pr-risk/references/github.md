@@ -26,7 +26,7 @@ The job summary shows the grade, measures, reviewers and a download link. The 14
 
 ## PR comments and permissions
 
-The workflow uses `pull_request` with `contents: read` and [`pull-requests: write`](https://docs.github.com/en/rest/issues/comments#create-an-issue-comment). Its final step uses the built-in GitHub token to post the report on the PR. Reruns update the GitHub Actions bot's marked comment. Before writing, the publisher checks the live head against the analyzed commit. Oversized reports keep the score table and top mitigations with a link to the full artifact. The publisher never receives model keys.
+The workflow uses `pull_request` with `contents: read` and [`pull-requests: write`](https://docs.github.com/en/rest/issues/comments#create-an-issue-comment). Its final step uses the built-in GitHub token to post the report on the PR. Reruns update the GitHub Actions bot's marked comment. Before writing, the publisher checks the live head and target branch. The template reruns when a PR is retargeted and ignores unrelated edits to its description. Oversized reports keep the score table and top mitigations with a link to the full artifact. The publisher never receives model keys.
 
 To suppress the PR comment set `comment: 'false'` on the Action and remove the write permission. [Fork PRs](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request) normally have read-only tokens. Fork and Dependabot runs keep the summary and artifact without posting. A token denied permission to comment produces a warning. Do not switch to [`pull_request_target`](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target) to obtain fork secrets.
 

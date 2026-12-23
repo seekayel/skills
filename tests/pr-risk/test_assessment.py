@@ -122,6 +122,7 @@ class Assessment(unittest.TestCase):
         packet = json.loads((temp / "orchestrator-prompt.txt").read_text().split("\n\n", 1)[1])
         self.assertEqual(packet["unresolved"], [])
         (temp / "decision.json").write_text(json.dumps(dict(opinion, overall=8, mitigations=["Verify rejection."])))
+        brief_dir = temp
         final, temp = self.run_cli(*scope, "--review", str(temp))
         self.assertEqual(final["assessment"]["grade"], "high")
         self.assertEqual(final["review"]["reviewers"]["neon"]["status"], "reviewed")
@@ -135,6 +136,10 @@ class Assessment(unittest.TestCase):
         for text in ("An extra order check.", "Verify rejection.", "probability 9 → 5", "Astra | Neon",
                      "| Probability | **medium** · 5/10 | 3/10 | 5/10 |", "**Overall** | **high** · 8/10"):
             self.assertIn(text, markdown)
+        (brief_dir / "challenges/neon.json").unlink()
+        result = subprocess.run([*command[:-2], "--review", str(brief_dir)], cwd=self.repo, env=self.env, capture_output=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(b"Refresh --panel", result.stderr)
 
     def test_local_session_cannot_mix_revisions(self):
         self.write("a.py", "pass\n")
@@ -403,6 +408,11 @@ class Policy(unittest.TestCase):
         inbound, _ = measures.graph(sources)
         self.assertEqual(inbound["settings.py"], {"api.py"})
         self.assertEqual(inbound["settings.ts"], {"app.ts"})
+
+    def test_explicit_header_matches_even_when_source_has_the_same_name(self):
+        sources = {"lib/widget.h": set(), "lib/widget.cpp": {"widget.h"}, "lib/client.cpp": {"widget.h"}}
+        inbound, _ = measures.graph(sources)
+        self.assertEqual(inbound["lib/widget.h"], {"lib/widget.cpp", "lib/client.cpp"})
 
     def test_reviewed_terms_exclude_unexplained_fragments(self):
         metrics = dict(terms=[dict(term="equal", symbol="assertEqual", prior_files=1, similar=None,

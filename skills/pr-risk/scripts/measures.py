@@ -103,12 +103,15 @@ def module_index(paths):
         for alias in {name, posixpath.basename(name), name.partition("/")[2]}:
             if alias:
                 short[alias] = path if alias not in short else None
-    return {**short, **exact}
+    # Preserve explicit filenames so widget.h remains resolvable alongside widget.cpp.
+    return {**short, **exact, **{p: p for p in paths}}
 
 
 def resolve_import(index, path, dep):
     root = posixpath.normpath(posixpath.join(directory(path), dep)) if dep.startswith(".") else dep
     names = [root, posixpath.splitext(root)[0]]
+    if language(path) == "c":
+        names.insert(0, posixpath.normpath(posixpath.join(directory(path), dep)))
     if path.endswith((".py", ".java", ".kt")) and "/" in root:
         names.append(posixpath.dirname(root))
     return next((index[n] for n in names if index.get(n)), None)

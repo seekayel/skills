@@ -70,12 +70,14 @@ def previous(number):
         page += 1
 
 
-def publish(number, payload, artifact):
+def publish(number, payload, artifact, base_ref=None):
     body = comment(payload, artifact)
     existing = previous(number)
     # Check the live head after pagination so a slow previous run won't publish over a newer review.
-    if github("GET", f"pulls/{number}")["head"]["sha"] != payload["metrics"]["head"]:
-        print("::notice::PR head changed. Skipping an outdated assessment.")
+    live = github("GET", f"pulls/{number}")
+    if (live["head"]["sha"] != payload["metrics"]["head"]
+            or (base_ref and live["base"]["ref"] != base_ref)):
+        print("::notice::PR head or target branch changed. Skipping an outdated assessment.")
         return
     if existing is None:
         github("POST", f"issues/{number}/comments", {"body": body})
@@ -89,7 +91,8 @@ def main():
         return
     try:
         payload = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
-        publish(int(os.environ["PR_NUMBER"]), payload, os.environ["ARTIFACT_URL"])
+        publish(int(os.environ["PR_NUMBER"]), payload, os.environ["ARTIFACT_URL"],
+                os.environ.get("GITHUB_BASE_REF"))
     except urllib.error.HTTPError as error:
         if error.fp is not None:
             error.close()

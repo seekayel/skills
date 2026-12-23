@@ -70,6 +70,12 @@ class Publication(unittest.TestCase):
         with self.assertRaises(ValueError):
             publish.comment(worktree)
 
+    def test_retargeted_pr_with_same_head_is_never_written(self):
+        live = {"head": {"sha": HEAD}, "base": {"ref": "release"}}
+        with patch.object(publish, "github", side_effect=[[], live]) as github, patch("builtins.print"):
+            publish.publish(3, fixture(), ARTIFACT, base_ref="main")
+        self.assertTrue(all(c.args[0] == "GET" for c in github.call_args_list))
+
     def test_oversized_reports_retain_the_table_and_actions(self):
         payload = fixture()
         payload["review"]["reviews"] = {f"model{n}": payload["review"]["reviews"]["astra"] for n in range(6)}
