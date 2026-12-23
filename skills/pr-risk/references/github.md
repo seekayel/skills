@@ -4,13 +4,28 @@ From the consumer checkout, run the installed skill's `scripts/install-action` o
 
 Add only the desired **Actions repository secrets** in the target repo. The template looks only for these dedicated names, so keys used by unrelated jobs do not opt you in. Never paste key values into a prompt, workflow or terminal command. Each configured provider receives bounded diff and source excerpts (including direct callers and dependencies), names, metrics and selected test and CI snippets. During synthesis the orchestrator also receives the other reviewers' structured findings. Provider usage and data policies apply. Use only approved providers for the codebase.
 
-| Secret | Reviewers |
-| --- | --- |
-| `PR_RISK_OPENAI_API_KEY` | [GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra) |
-| `PR_RISK_GEMINI_API_KEY` | [Gemini 4 Neon](https://docs.cloud.google.com/gemini/platform/models/gemini/4-neon) |
-| `PR_RISK_ANTHROPIC_API_KEY` | [Claude Opus 5.5 and Claude Fable 5.2](https://platform.claude.com/docs/en/models/overview) |
-| `PR_RISK_XAI_API_KEY` | [Grok 4.7](https://docs.x.ai/developers/rest-api-reference/inference/responses) |
-| `PR_RISK_META_API_KEY` | Only if the repository variable `PR_RISK_MUSE` is set to `wonder-api`, for Muse Wonder |
+## Configure model access
+
+Start with the static report or add just one preferred orchestrator. For each repository, create separate API keys with access to the selected models and check billing limits. One Anthropic key enables both Claude reviewers if your workspace can use both models.
+
+| Actions repository secret | Create a key | Reviewers |
+| --- | --- | --- |
+| `PR_RISK_OPENAI_API_KEY` | [OpenAI Platform](https://platform.openai.com/api-keys) · project key with Responses write access | [GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra) |
+| `PR_RISK_GEMINI_API_KEY` | [Google AI Studio](https://aistudio.google.com/apikey) · choose a Gemini API project | [Gemini 4 Neon](https://docs.cloud.google.com/gemini/platform/models/gemini/4-neon) |
+| `PR_RISK_ANTHROPIC_API_KEY` | [Claude Console](https://platform.claude.com/keys/api-keys) · [scope the key to one workspace](https://platform.claude.com/docs/en/get-api-key) | [Claude Opus 5.5 and Claude Fable 5.2](https://platform.claude.com/docs/en/models/overview) |
+| `PR_RISK_XAI_API_KEY` | [xAI Console](https://console.x.ai/team/default/api-keys) · inference key with Responses access | [Grok 4.7](https://docs.x.ai/developers/rest-api-reference/inference/responses) |
+| `PR_RISK_META_API_KEY` | [Meta Model API](https://dev.meta.ai/docs/authentication) · team API key | Muse Wonder 1.0, only with the additional variable below |
+
+1. In the target repository open **Settings → Secrets and variables → Actions → Secrets → New repository secret**. Enter a name from the table, paste only the key as the value and select **Add secret**. Repeat for each approved provider. [GitHub supplies the token for PR comments](https://docs.github.com/en/actions/concepts/security/github_token).
+2. For optional Muse Wonder, use **Variables → New repository variable** on the same page. Set `PR_RISK_MUSE` to `wonder-api`. Keep the API key in Secrets.
+3. Open or update a same-repository PR with a harmless change. Check the report's **Reviewers** section for each enabled model and confirm the orchestrator at the top. A passing job can still contain a static or provisional report.
+
+The [GitHub CLI](https://cli.github.com/manual/gh_secret_set) also accepts keys at an interactive prompt. Replace `OWNER/REPO` and the secret name as needed.
+
+```bash
+gh secret set PR_RISK_OPENAI_API_KEY --repo OWNER/REPO
+gh secret list --repo OWNER/REPO
+```
 
 [Muse Wonder Full](https://dev.meta.ai/docs/muse-wonder) is available only to eligible Muse Code subscribers. [Meta's CI guidance](https://dev.meta.ai/docs/muse-code/auth) specifies API keys. The Action skips Full and never exports or reuses subscription credentials. The optional `wonder-api` mode explicitly selects **Muse Wonder 1.0**, a different model. This is off by default.
 
